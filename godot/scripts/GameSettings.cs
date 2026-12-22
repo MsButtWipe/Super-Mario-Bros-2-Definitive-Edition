@@ -142,6 +142,12 @@ public sealed class GameSettings
             _values[d.Section + "/" + d.Key] = d.Default;
         }
 
+        if (Touch.Phone)
+        {
+            _values["video/size"] = 3; // the whole screen
+            _values["video/scaling"] = 1;
+        }
+
         Deadzone = 50;
         ResetBindings(false);
         ResetBindings(true);
@@ -170,7 +176,7 @@ public sealed class GameSettings
             }
         }
 
-        return IsPadPressed(action);
+        return IsPadPressed(action) || PlayActions.Any(a => a.Action == action && (Touch.Held & a.Bit) != 0);
     }
 
     private bool IsPadPressed(string action)
@@ -262,7 +268,7 @@ public sealed class GameSettings
             held |= down ? bit : 0;
         }
 
-        return CleanDirections(held);
+        return CleanDirections(device == Keyboard ? held | Touch.Held : held);
     }
 
     /// <summary>A real NES pad cannot press opposite directions, and SMB2 glitches if it does.</summary>
@@ -274,7 +280,7 @@ public sealed class GameSettings
 
     public static string DeviceName(string device) => device switch
     {
-        Keyboard => "KEYBOARD",
+        Keyboard => Touch.Phone ? "TOUCH SCREEN" : "KEYBOARD",
         SecondKeyboard => "KEYBOARD 2",
         _ => "CONTROLLER " + (int.Parse(device[Pad.Length..]) + 1),
     };
@@ -389,6 +395,11 @@ public sealed class GameSettings
     /// <summary>Applies the window mode. Only called when it changes, so the window is not reset by other settings.</summary>
     public void ApplyWindow()
     {
+        if (Touch.Phone)
+        {
+            return;
+        }
+
         _applying = true;
 
         switch (this["video/mode"])
@@ -430,7 +441,7 @@ public sealed class GameSettings
     /// <summary>Remembers the size and mode the player gave the window.</summary>
     public void OnWindowResized()
     {
-        if (_applying || this["video/mode"] >= 2)
+        if (_applying || Touch.Phone || this["video/mode"] >= 2)
         {
             return;
         }

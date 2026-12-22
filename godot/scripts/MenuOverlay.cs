@@ -48,11 +48,11 @@ public partial class MenuOverlay : Node2D
     private static readonly int[] SlotX = { 96, 168 };
 
     // The same tabs, in the same order, as Super Mario Bros. Definitive Edition.
-    private static readonly string[] TabNames =
+    private static readonly string[] TabNames = new[]
     {
         "VIDEO", "AUDIO", "VISUALS", "RESOURCE PACKS", "GAMEPLAY",
         "DIFFICULTY", "KEYBOARD", "CONTROLLER", "MOUSE", "DATA",
-    };
+    }.Where(t => !Touch.Phone || t != "MOUSE").ToArray();
 
     private static readonly string[] OnOff = { "OFF", "ON" };
 
@@ -474,7 +474,7 @@ public partial class MenuOverlay : Node2D
 
     private string JoinText(int player)
     {
-        return $"{player + 1} " + (player < _joined.Count ? GameSettings.DeviceName(_joined[player]) : player == _joined.Count ? "PRESS JUMP" : "-");
+        return $"{player + 1} " + (player < _joined.Count ? GameSettings.DeviceName(_joined[player]) : player == _joined.Count ? (Touch.Phone && _joined.Count == 0 ? "TAP HERE" : "PRESS JUMP") : "-");
     }
 
     private void Join(string device)
@@ -494,7 +494,7 @@ public partial class MenuOverlay : Node2D
     {
         if (player >= _joined.Count)
         {
-            Join(_joined.Contains(GameSettings.Keyboard) ? GameSettings.SecondKeyboard : GameSettings.Keyboard);
+            Join(_joined.Contains(GameSettings.Keyboard) && !Touch.Phone ? GameSettings.SecondKeyboard : GameSettings.Keyboard);
         }
     }
 
@@ -555,7 +555,19 @@ public partial class MenuOverlay : Node2D
     private void BuildTab()
     {
         _confirmReset = false;
-        _items = TabNames[_tab] switch
+        _items = TabItems();
+
+        if (Touch.Phone)
+        {
+            // These are about windows and folders.
+            _items.RemoveAll(i => i.Label is "MODE" or "WHEN NOT FOCUSED" or "PAUSE UNFOCUSED" or "OPEN DATA FOLDER"
+                || (i.Label == "OPEN FOLDER" && TabNames[_tab] == "RESOURCE PACKS"));
+        }
+    }
+
+    private List<MenuItem> TabItems()
+    {
+        return TabNames[_tab] switch
         {
             "VIDEO" => new List<MenuItem>
             {
@@ -677,6 +689,11 @@ public partial class MenuOverlay : Node2D
             Item("REFRESH", BuildTab, "LOOK FOR NEW PACKS"),
         };
 
+        if (OS.GetName() == "Android")
+        {
+            items.Insert(0, Item("ADD A MOD", ChoosePack, "AN .IPS OR .BPS FILE"));
+        }
+
         var files = Directory.Exists(_main.PackDirectory)
             ? Directory.GetFiles(_main.PackDirectory).Select(Path.GetFileName)
                 .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".ips" or ".bps")
@@ -714,6 +731,37 @@ public partial class MenuOverlay : Node2D
         }
 
         return items;
+    }
+
+    /// <summary>Players can't reach the game's folder on Android, so this copies a mod into it.</summary>
+    private void ChoosePack()
+    {
+        DisplayServer.FileDialogShow("", "", "", false, DisplayServer.FileDialogMode.OpenFile, Array.Empty<string>(),
+            Callable.From((bool chosen, string[] files, int _) =>
+            {
+                if (chosen && files.Length > 0)
+                {
+                    ShowMessage(AddPack(files[0]) ? "MOD ADDED" : "NOT AN .IPS OR .BPS FILE");
+                    BuildTab();
+                }
+            }));
+    }
+
+    private bool AddPack(string from)
+    {
+        var data = Godot.FileAccess.GetFileAsBytes(from);
+        var ending = data.AsSpan().StartsWith("PATCH"u8) ? ".ips" : data.AsSpan().StartsWith("BPS1"u8) ? ".bps" : null;
+
+        if (ending == null)
+        {
+            return false;
+        }
+
+        // The end of the address is usually the name, but it can be anything.
+        var name = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(from).Split('/', ':')[^1]);
+        name = new string(name.Where(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_').Take(40).ToArray()).Trim();
+        using var file = Godot.FileAccess.Open($"{_main.PackDirectory}/{(name == "" ? "mod" : name)}{ending}", Godot.FileAccess.ModeFlags.Write);
+        return file != null && file.StoreBuffer(data);
     }
 
     private List<MenuItem> BindingItems()
@@ -858,6 +906,31 @@ public partial class MenuOverlay : Node2D
                 }
 
                 break;
+        }
+    }
+
+    /// <summary>Whether there is a page to go back to, or a game.</summary>
+    public bool CanGoBack => IsOpen && !_waiting && _page != Page.Title;
+
+    /// <summary>The back button of a phone, or the one on the screen.</summary>
+    public void GoBack()
+    {
+        if (!CanGoBack)
+        {
+            return;
+        }
+
+        if (_rebinding)
+        {
+            _rebinding = false;
+        }
+        else if (_page == Page.Text)
+        {
+            LeaveTyping();
+        }
+        else
+        {
+            Run("back");
         }
     }
 
@@ -1103,6 +1176,11 @@ public partial class MenuOverlay : Node2D
             return;
         }
 
+        if (touch && HandleFinger(mouse))
+        {
+            return;
+        }
+
         if (mouse is InputEventMouseMotion)
         {
             if (_dragging)
@@ -1144,6 +1222,53 @@ public partial class MenuOverlay : Node2D
                 break;
         }
     }
+
+    // Where a finger on a long list went down, and whether it has moved the list
+    private float? _fingerFrom;
+    private bool _fingerMoved;
+
+    /// <summary>In the settings, a finger can drag the list. So a tap only counts when it is let go.</summary>
+    private bool HandleFinger(InputEventMouse mouse)
+    {
+        var point = mouse.Position;
+
+        switch (mouse)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
+                when _page == Page.Settings && point.Y >= RowsY && Panel.HasPoint(point) && !OnSlider(point):
+                (_fingerFrom, _fingerMoved) = (point.Y, false);
+                return true;
+
+            case InputEventMouseMotion when _fingerFrom is { } from:
+                var rows = (int)((from - point.Y) / RowHeight);
+
+                if (rows != 0)
+                {
+                    _fingerMoved = true;
+                    _fingerFrom = from - (rows * RowHeight);
+                    _scroll = Math.Clamp(_scroll + rows, 0, Math.Max(0, _items.Count - VisibleRows));
+                    _selected = _selected < 0 ? _selected : Math.Clamp(_selected, _scroll, _scroll + VisibleRows - 1);
+                }
+
+                return true;
+
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } when _fingerFrom != null:
+                _fingerFrom = null;
+
+                if (!_fingerMoved)
+                {
+                    Click(point);
+                }
+
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private bool OnSlider(Vector2 point) => point.X >= SliderLeft - SliderStep
+        && _items.Where((item, i) => item.Slider != null && RowRect(i).HasPoint(point)).Any();
 
     private void Click(Vector2 point)
     {
@@ -1462,7 +1587,7 @@ public partial class MenuOverlay : Node2D
             case Page.Join:
                 DrawCentered(_mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" }, 54, SelectedColor);
                 DrawList();
-                DrawCentered(_joined.Contains(GameSettings.SecondKeyboard) || !_joined.Contains(GameSettings.Keyboard) ? "" : $"KEYBOARD 2: PRESS {OS.GetKeycodeString(_settings.SecondJumpKey).ToUpperInvariant()}", 153, DimColor);
+                DrawCentered(Touch.Phone || _joined.Contains(GameSettings.SecondKeyboard) || !_joined.Contains(GameSettings.Keyboard) ? "" : $"KEYBOARD 2: PRESS {OS.GetKeycodeString(_settings.SecondJumpKey).ToUpperInvariant()}", 153, DimColor);
                 break;
 
             case Page.Online:

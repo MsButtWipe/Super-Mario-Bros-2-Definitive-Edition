@@ -25,7 +25,14 @@ public sealed class Updater
     public const string Version = "1.0.0";
 
     /// <summary>How the name of the file to download ends.</summary>
-    public const string FileEnding = "Windows.exe";
+    public static readonly string FileEnding = OS.GetName() switch
+    {
+        "Windows" => "Windows.exe",
+        "macOS" => "macOS.zip",
+        "Android" => "Android.apk",
+        "iOS" => "iOS.ipa",
+        _ => "Linux.x86_64",
+    };
 
     private const string GitHub = "https://api.github.com", Page = "https://github.com/" + Repository + "/releases";
     private const string OldEnding = ".old", NewEnding = ".update";
@@ -51,7 +58,7 @@ public sealed class Updater
     public int Percent => _release.Size > 0 ? (int)Math.Min(_received * 100 / _release.Size, 100) : 0;
 
     /// <summary>Whether this copy can put the update in place itself.</summary>
-    public bool CanInstall => _release.Url != "" && OS.GetName() == "Windows" && !OS.HasFeature("editor");
+    public bool CanInstall => _release.Url != "" && OS.GetName() is "Windows" or "Linux" && !OS.HasFeature("editor");
 
     public event Action Changed;
 
@@ -296,6 +303,11 @@ public sealed class Updater
         {
             File.Move(file, target);
 
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(target, File.GetUnixFileMode(old)); // or it can't be started
+            }
+
             if (StartAfterThis(target))
             {
                 return "";
@@ -321,6 +333,17 @@ public sealed class Updater
     /// </summary>
     private static bool StartAfterThis(string program)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            var shell = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(program) };
+            shell.ArgumentList.Add("-c");
+            shell.ArgumentList.Add("while kill -0 \"$1\" 2>/dev/null && [ $((i=i+1)) -lt 120 ]; do sleep 0.5; done; exec \"$2\"");
+            shell.ArgumentList.Add("update");
+            shell.ArgumentList.Add(System.Environment.ProcessId.ToString());
+            shell.ArgumentList.Add(program);
+            return Process.Start(shell) != null;
+        }
+
         var waiter = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
         waiter.ArgumentList.Add("-NoProfile");
         waiter.ArgumentList.Add("-NonInteractive");

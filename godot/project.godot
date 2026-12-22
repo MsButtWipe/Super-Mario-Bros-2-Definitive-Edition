@@ -6,7 +6,13 @@ config_version=5
 [application]
 
 config/name="SMB2 Godot"
+config/name.android="Super Mario Bros. 2 Definitive Edition"
+config/name.ios="Super Mario Bros. 2 Definitive Edition"
+config/name.linux="Super Mario Bros. 2 Definitive Edition"
+config/name.macos="Super Mario Bros. 2 Definitive Edition"
 run/main_scene="res://scenes/main.tscn"
+config/version="1.0.0"
+config/icon="res://icon.png"
 config/features=PackedStringArray("4.6", "C#", "GL Compatibility")
 
 [dotnet]
@@ -17,6 +23,7 @@ project/assembly_name="Smb2Godot"
 
 window/size/viewport_width=426
 window/size/viewport_height=240
+window/handheld/orientation=4
 window/size/window_width_override=1278
 window/size/window_height_override=720
 window/stretch/mode="viewport"
@@ -25,6 +32,7 @@ window/stretch/scale_mode="integer"
 
 [rendering]
 
+textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/canvas_textures/default_texture_filter=0

@@ -1,0 +1,70 @@
+name: build and try
+# Builds the game for the systems a Windows PC can't try, and starts it there.
+# Never needs a ROM: tests/make_test_rom.py makes a small program of our own.
+on:
+  workflow_dispatch:
+    inputs:
+      linux: { type: boolean, default: true, description: Linux and Android }
+      apple: { type: boolean, default: false, description: "macOS and iOS (uses ten times as many minutes)" }
+
+permissions:
+  contents: read
+
+env:
+  GODOT: 4.6.2-stable
+  VERSION_FOLDER: 4.6.2.stable.mono
+
+jobs:
+  linux:
+    if: inputs.linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "9.0.x" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Get Godot
+        run: bash tests/ci/get_godot.sh linux_x86_64
+      - name: Build
+        run: bash tests/ci/build.sh Linux Android
+      - name: Start it on Linux
+        run: bash tests/ci/try_linux.sh
+      - name: Allow the emulator to be fast
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Start it on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tests/ci/try_android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux-results, path: results, retention-days: 1 }
+
+  apple:
+    if: inputs.apple
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "9.0.x" }
+      - name: Get Godot
+        run: bash tests/ci/get_godot.sh macos.universal
+      - name: Build
+        run: bash tests/ci/build.sh macOS iOS
+      - name: Start it on the Mac
+        run: bash tests/ci/try_mac.sh
+      - name: Make the iPhone app
+        run: bash tests/ci/make_ipa.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: apple-results, path: results, retention-days: 1 }

@@ -3,6 +3,7 @@ using Nescafe;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace Smb2Godot;
 
@@ -115,6 +116,7 @@ public partial class Main : Node2D
     private float _lastSample;
 
     private DevTools _dev;
+    private readonly Touch _touch = new();
 
     private static Color[] BuildPalette()
     {
@@ -146,6 +148,12 @@ public partial class Main : Node2D
         GetWindow().SizeChanged += _settings.OnWindowResized;
 
         DirAccess.MakeDirRecursiveAbsolute(PackFolder);
+
+        // The back button of Android is for going back, not for closing the game.
+        GetTree().QuitOnGoBack = false;
+        _touch.Paused += PauseByTouch;
+        _touch.WentBack += _menu.GoBack;
+        AddChild(_touch);
 
         _originalRom = FindRom();
 
@@ -758,6 +766,13 @@ public partial class Main : Node2D
     private byte[] FindRom()
     {
         var beside = Path.GetDirectoryName(OS.GetExecutablePath()) ?? "";
+
+        // On a Mac, the program is three folders deep in the app.
+        if (OS.GetName() == "macOS" && beside.EndsWith(".app/Contents/MacOS"))
+        {
+            beside = Path.GetFullPath(Path.Combine(beside, "../../.."));
+        }
+
         var candidates = new List<string>();
 
         if (_dev.RomPath != null)
@@ -769,6 +784,12 @@ public partial class Main : Node2D
             candidates.Add("res://rom/smb2.nes");
             candidates.Add(Path.Combine(beside, "smb2.nes"));
             candidates.Add(UserRom);
+
+            // On an iPhone, players put it in the game's folder with the Files app.
+            if (Touch.Phone)
+            {
+                candidates.AddRange(DirAccess.GetFilesAt("user://").Where(f => f.EndsWith(".nes", StringComparison.OrdinalIgnoreCase)).Select(f => "user://" + f));
+            }
 
             if (OS.HasFeature("editor"))
             {
@@ -807,6 +828,16 @@ public partial class Main : Node2D
     private void ShowRomPrompt()
     {
         var prompt = new RomPrompt();
+        prompt.Again += () =>
+        {
+            if (FindRom() == null)
+            {
+                prompt.ShowProblem("No Super Mario Bros. 2 (USA) ROM was found there.");
+                return;
+            }
+
+            GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene);
+        };
         prompt.Chosen += path =>
         {
             var data = Godot.FileAccess.GetFileAsBytes(path);
@@ -863,6 +894,7 @@ public partial class Main : Node2D
         }
 
 
+        _touch.Update(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, _menu.CanGoBack);
         ReadInput();
 
         // The title screen keeps running behind its menu; levels are paused.
@@ -1144,6 +1176,11 @@ public partial class Main : Node2D
             return;
         }
 
+        if (@event is InputEventMouse finger && _touch.Takes(finger, !_menu.IsOpen && !_story && _screen == GameScreen.Level))
+        {
+            return;
+        }
+
         if (@event is InputEventKey { Pressed: true, Echo: false } key && HandleShortcut(key))
         {
             GetViewport().SetInputAsHandled();
@@ -1211,7 +1248,7 @@ public partial class Main : Node2D
             AudioServer.SetBusMute(0, _settings["audio/when_not_focused"] == 0);
 
             // Others online go on, so there it would only leave this player standing.
-            if (_settings["gameplay/pause_unfocused"] == 1 && !_menu.IsOpen && _screen == GameScreen.Level && !_online.Connected)
+            if ((_settings["gameplay/pause_unfocused"] == 1 || Touch.Phone) && !_menu.IsOpen && _screen == GameScreen.Level && !_online.Connected)
             {
                 TryOpenMenu();
             }
@@ -1219,6 +1256,30 @@ public partial class Main : Node2D
         else if (what == NotificationApplicationFocusIn)
         {
             AudioServer.SetBusMute(0, false);
+        }
+        else if (what == NotificationWMGoBackRequest)
+        {
+            if (_menu.IsOpen)
+            {
+                _menu.GoBack();
+            }
+            else
+            {
+                TryOpenMenu();
+            }
+        }
+    }
+
+    /// <summary>Where the game has no menu of ours, the pause button is Start.</summary>
+    private void PauseByTouch()
+    {
+        if (_screen is GameScreen.Title or GameScreen.Level or GameScreen.CharacterSelect)
+        {
+            TryOpenMenu();
+        }
+        else
+        {
+            _mouseTapStart = 4;
         }
     }
 

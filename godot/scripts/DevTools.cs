@@ -70,6 +70,7 @@ public sealed class DevTools
                 case "--pad": AddPad(args[++i]); break;
                 case "--stick": AddStick(args[++i]); break;
                 case "--mouse": AddMouse(args[++i]); break;
+                case "--finger": AddFinger(args[++i]); break;
                 case "--poke": AddPoke(args[++i]); break;
                 case "--state": AddState(args[++i]); break;
                 case "--watch": _watch = true; break;
@@ -165,6 +166,25 @@ public sealed class DevTools
             Send(from + 1, new InputEventMouseButton { Position = point, GlobalPosition = point, ButtonIndex = button, Pressed = true });
             Send(to + 1, new InputEventMouseButton { Position = point, GlobalPosition = point, ButtonIndex = button });
         }
+    }
+
+    // FRAME[-END]:X,Y[,X2,Y2] in window pixels; with a second place, the finger is dragged there.
+    private int _fingers;
+
+    private void AddFinger(string text)
+    {
+        var (from, to, value) = Parse(text);
+        var parts = value.Split(',').Select(int.Parse).ToArray();
+        var (start, end) = (new Vector2(parts[0], parts[1]), new Vector2(parts[^2], parts[^1]));
+        var finger = _fingers++ % 2;
+        Send(from, new InputEventScreenTouch { Index = finger, Position = start, Pressed = true });
+
+        for (var frame = from + 1; frame < to && start != end; frame++)
+        {
+            Send(frame, new InputEventScreenDrag { Index = finger, Position = start.Lerp(end, (frame - from) / (float)(to - from)) });
+        }
+
+        Send(to, new InputEventScreenTouch { Index = finger, Position = end });
     }
 
     // FRAME[-END]:ADDRESS=VALUE in hexadecimal; with an end, every frame until then.

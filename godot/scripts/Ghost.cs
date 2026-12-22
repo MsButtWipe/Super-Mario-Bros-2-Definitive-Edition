@@ -71,7 +71,7 @@ public sealed class Ghost
             }
         }
 
-        return JsonSerializer.Serialize(new { format = Format, data = Convert.ToBase64String(data.ToArray()) });
+        return JsonSerializer.Serialize(new PackedGhost(Format, Convert.ToBase64String(data.ToArray())), SaveJson.Default.PackedGhost);
     }
 
     /// <summary>Reads a recording, or returns null if there is none that can be used. It may come from an account, so nothing in it is trusted.</summary>

@@ -20,13 +20,13 @@ namespace Smb2Godot;
 public sealed class Accounts
 {
     public const string SessionFile = "account.json";
-    private const string Server = "https://smb-definitive-accounts.guy-fights.workers.dev";
+    private const string Server = "https://msbuttwipe.pages.dev";
     private const string SavePath = "/games/smb2/save";
     private const int KeyIterations = 100_000;
     private const int MaxUnpacked = 8_000_000;
     private const double SyncDelay = 5;
 
-    private sealed class Session
+    internal sealed class Session
     {
         public string Username { get; set; } = "";
         public string Token { get; set; } = "";
@@ -87,7 +87,7 @@ public sealed class Accounts
     {
         try
         {
-            _session = _progress.ReadFile(SessionFile) is { } text ? JsonSerializer.Deserialize<Session>(text) ?? new() : new();
+            _session = _progress.ReadFile(SessionFile) is { } text ? JsonSerializer.Deserialize(text, SaveJson.Default.Session) ?? new() : new();
         }
         catch (JsonException)
         {
@@ -100,7 +100,7 @@ public sealed class Accounts
         Changed?.Invoke();
     }
 
-    private void SaveSession() => _progress.WriteFile(SessionFile, JsonSerializer.Serialize(_session));
+    private void SaveSession() => _progress.WriteFile(SessionFile, JsonSerializer.Serialize(_session, SaveJson.Default.Session));
 
     private void ForgetSession()
     {
@@ -319,7 +319,7 @@ public sealed class Accounts
             }
         }
 
-        var text = JsonSerializer.Serialize(new { format = 1, files });
+        var text = JsonSerializer.Serialize(new PackedFiles(1, files), SaveJson.Default.PackedFiles);
         var data = new MemoryStream();
 
         using (var zip = new GZipStream(data, CompressionLevel.SmallestSize))
@@ -445,7 +445,7 @@ public sealed class Accounts
 
             if (body != null)
             {
-                request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+                request.Content = new StringContent(JsonSerializer.Serialize(body, SaveJson.Default.DictionaryStringObject), Encoding.UTF8, "application/json");
             }
 
             if (SignedIn)

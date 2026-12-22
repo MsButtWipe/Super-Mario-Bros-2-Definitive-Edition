@@ -74,7 +74,7 @@ public sealed class Progress
 
         foreach (var file in values.Select(v => Split(v.Name).File).Distinct())
         {
-            WriteFile(file + ".sav", JsonSerializer.Serialize(Values(file)));
+            WriteFile(file + ".sav", JsonSerializer.Serialize(Values(file), SaveJson.Default.DictionaryStringInt32));
         }
 
         Saved?.Invoke();
@@ -129,7 +129,7 @@ public sealed class Progress
     {
         try
         {
-            return text == null ? new() : JsonSerializer.Deserialize<Dictionary<string, int>>(text) ?? new();
+            return text == null ? new() : JsonSerializer.Deserialize(text, SaveJson.Default.DictionaryStringInt32) ?? new();
         }
         catch (JsonException)
         {

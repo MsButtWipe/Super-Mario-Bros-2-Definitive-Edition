@@ -15,3 +15,7 @@ smb2-xkeeper/
 backup-*/
 # Only this computer's path to Godot
 nuget.config
+# The key that signs the Android version
+*.keystore
+# What the tests on GitHub leave
+results/
