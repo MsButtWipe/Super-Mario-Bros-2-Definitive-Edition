@@ -32,10 +32,12 @@ jobs:
       - name: Start it on Linux
         run: bash tests/ci/try_linux.sh
       - name: Allow the emulator to be fast
+        if: ${{ !cancelled() }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - name: Start it on Android
+        if: ${{ !cancelled() }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -64,6 +66,7 @@ jobs:
       - name: Start it on the Mac
         run: bash tests/ci/try_mac.sh
       - name: Make the iPhone app
+        if: ${{ !cancelled() }}
         run: bash tests/ci/make_ipa.sh
       - uses: actions/upload-artifact@v4
         if: always()
