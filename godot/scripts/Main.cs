@@ -1,0 +1,1608 @@
+using Godot;
+using Nescafe;
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace Smb2Godot;
+
+/// <summary>
+/// Godot host for the SMB2 NES runtime: runs the NES core, shows its picture,
+/// plays its sound and feeds it keyboard, controller and mouse input.
+/// </summary>
+public partial class Main : Node2D
+{
+    private const double NesFrameTime = 1.0 / 60.0988;
+    public const string UserRom = "user://smb2.nes";
+    private const ulong LoadingTime = 12000; // microseconds in one frame
+    private const string PackFolder = "user://resource_packs";
+
+    // SMB2 work RAM
+    private const ushort PlayerScreenY = 0x042B;
+    private const ushort CurrentCharacter = 0x008F;
+    private const ushort GameOverChoice = 0x0008;
+    private const ushort ScreenKind = 0x0100;
+    private const ushort GameMode = 0x04EC;
+    private const ushort ExtraLives = 0x04ED;
+    private const ushort SoundEffect1 = 0x0607; // pulse 2
+    private const ushort Sample = 0x0608;
+    private const ushort MusicPlaying = 0x0609;
+    private const ushort SoundEffect2 = 0x060D; // pulse 1
+    private const ushort SoundEffect3 = 0x060E; // noise
+    private const ushort Milestone = 0x06F3;    // 0 only on the title screen
+
+    private const int ScreenMenu = 0x40;
+    private const int ScreenArea = 0x80; // entering or playing an area
+    private const int MusicWithSamples = 0x14;  // these songs play drums as samples
+
+    private static readonly byte[] TextPlease = { 0xE9, 0xE5, 0xDE, 0xDA, 0xEC, 0xDE };
+    private static readonly byte[] TextRetry = { 0xEB, 0xDE, 0xED, 0xEB, 0xF2 };
+
+    // Characters from left to right on the select screen, as numbered by the game.
+    private static readonly int[] CharacterOrder = { 0, 3, 2, 1 };
+
+    private static readonly string[] PaletteHex =
+    {
+        "626262", "001FB2", "2404C8", "5200B2", "76007A", "88003C", "840000", "661400",
+        "3C2A00", "004000", "004610", "00444C", "003290", "000000", "000000", "000000",
+        "A8A8A8", "004CFF", "4C2CFF", "8A14FF", "B600CA", "CC007A", "C61A00", "A23800",
+        "6C5400", "006C00", "00742C", "007082", "0056E6", "101010", "000000", "000000",
+        "FEFEFE", "388CFF", "8468FF", "C44CFF", "F038FF", "FF38C0", "FF502C", "F47800",
+        "BE9A00", "2CB800", "00C44C", "00C0B4", "009CFF", "484848", "000000", "000000",
+        "FEFEFE", "A8D8FF", "D0C0FF", "ECB8FF", "FFB8FF", "FFB8D8", "FFC0B0", "FFD8A0",
+        "F0E080", "B8F080", "90F8A0", "80F0D8", "80E0FF", "A0A0A0", "000000", "000000",
+    };
+
+    private static readonly Color[] NesPalette = BuildPalette();
+
+    private readonly GameSettings _settings = new();
+    private readonly bool[] _buttons = new bool[8];
+    private readonly bool[] _pressed = new bool[8];
+
+    private Nescafe.Console _console;
+    private WideRenderer _renderer;
+    private readonly Styles _styles = new();
+    private StyleSound _sound;
+    private WideLevel _wide;
+    private Party _party;
+    private LevelRun _run;
+    private Progress _progress;
+    private Accounts _accounts;
+    private Updater _updates;
+    private Extras _extras;
+    private readonly YoshiHunt _hunt = new();
+    private bool _story;        // the title screen is telling the story, chosen in the menu
+    private bool _storyEnds;
+
+    // Playing together. Taking turns, each player has a whole game of their own.
+    private sealed record Game(Nescafe.Console Console, WideRenderer Renderer, WideLevel Wide, Party Party, TurnWatch Watch, LevelRun Run, Comfort Comfort, Extras Extras)
+    {
+        public bool Out { get; set; }
+        public bool Played { get; set; }
+    }
+
+    private static readonly string[] CharacterNames = { "MARIO", "PRINCESS", "TOAD", "LUIGI" };
+
+    private List<Game> _games = new();
+    private int _turn;
+    private int _nextTurn = -1;
+    private PlayMode _mode = PlayMode.Alone;
+    private string[] _devices = Array.Empty<string>();
+    private readonly byte[] _taps = new byte[Party.MaxPlayers];
+    private readonly byte[] _blockedPads = new byte[Party.MaxPlayers];
+    private bool _playing;
+    private MenuOverlay _menu;
+    private Online _online;
+    private byte[] _originalRom;
+    private byte[] _rom;
+    private double _accumulator;
+    private GameScreen _screen = GameScreen.Other;
+    private byte[] _titleFrame; // the title screen, in the NES's color numbers
+    private int _titleFrames;
+    private int _startFrames;
+    private Vector2 _origin;
+    private int _extra;
+
+    private int _mouseTapA;
+    private int _mouseTapStart;
+    private int _mouseTapSelect;
+    private int _characterTarget = -1;
+    private int _characterTimer;
+
+    private AudioStreamPlayer _audioPlayer;
+    private AudioStreamGeneratorPlayback _playback;
+    private int _audioCapacity;
+    private float _lastSample;
+
+    private DevTools _dev;
+
+    private static Color[] BuildPalette()
+    {
+        var colors = new Color[64];
+
+        for (var i = 0; i < 64; i++)
+        {
+            var hex = PaletteHex[i];
+            colors[i] = new Color(
+                Convert.ToInt32(hex.Substring(0, 2), 16) / 255f,
+                Convert.ToInt32(hex.Substring(2, 2), 16) / 255f,
+                Convert.ToInt32(hex.Substring(4, 2), 16) / 255f);
+        }
+
+        return colors;
+    }
+
+    /// <summary>The unmodified ROM, for verification.</summary>
+    public byte[] OriginalRom => _originalRom;
+
+    public override void _Ready()
+    {
+        _dev = new DevTools(OS.GetCmdlineUserArgs());
+        _menu = GetNode<MenuOverlay>("Menu");
+
+        GetWindow().Title = "Super Mario Bros. 2 Definitive Edition";
+        _settings.Load();
+        _settings.Attach(GetWindow());
+        GetWindow().SizeChanged += _settings.OnWindowResized;
+
+        DirAccess.MakeDirRecursiveAbsolute(PackFolder);
+
+        _originalRom = FindRom();
+
+        if (_originalRom == null)
+        {
+            ShowRomPrompt();
+            return;
+        }
+
+        _progress = new Progress(_settings.SaveSlot);
+        _accounts = new Accounts(_progress, _dev.AccountServer) { CanReplace = () => _screen == GameScreen.Title && _menu.IsOpen };
+        _accounts.Changed += _menu.RefreshAccount;
+        _updates = new Updater(_dev.UpdateServer);
+        _updates.Changed += _menu.RefreshUpdates;
+
+        _menu.Initialize(new NesFont(LoadChr(_originalRom)), _settings, this);
+        _menu.PlayRun += StartRun;
+        _menu.ShowStory += ShowStory;
+        _menu.Leave += ReturnToTitle;
+        _menu.PlayTogether += PlayTogether;
+        _menu.RestartLevel += RestartLevel;
+        _menu.ResetGame += PowerOn;
+        _hunt.Finished += FinishEggHunt;
+        ChallengeSource.Score = () => _extras.Score.Current;
+        ChallengeSource.Coins = () => _extras.AceCoins.Found;
+        ChallengeSource.EggUnlocked = YoshiHunt.Unlocked;
+        ChallengeSource.EggBest = YoshiHunt.BestFrames;
+        Extras.AdvanceRom = AdvanceRom.Open(_styles.Rom(Styles.Advance));
+
+        _online = new Online(_settings) { Loopback = _dev.Loopback };
+        _online.Problem += text => { _menu.ShowMessage(text); _menu.RefreshOnline(); };
+        _online.Ready += _menu.RefreshOnline;
+        AddChild(_online);
+
+        SetupAudio();
+        PowerOn();
+
+        foreach (var setting in _dev.Settings)
+        {
+            var parts = setting.Split('=');
+            _settings[parts[0]] = int.Parse(parts[1]);
+        }
+
+        // Not in every test
+        if (!_dev.Turbo || _dev.UpdateServer != null)
+        {
+            _ = _updates.Check();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        GetWindow().SizeChanged -= _settings.OnWindowResized;
+
+        if (_console != null)
+        {
+            _settings.Save();
+        }
+    }
+
+    // --- Starting the game ---------------------------------------------------
+
+    /// <summary>Starts the game from the beginning, with the enabled resource packs.</summary>
+    private void PowerOn()
+    {
+        _rom = ApplyPacks(out var problem);
+
+        if (!StartConsole(_rom))
+        {
+            problem = "PACK DOES NOT WORK";
+            _rom = _originalRom;
+            StartConsole(_rom);
+        }
+
+        _menu.Close();
+
+        if (problem != null)
+        {
+            _menu.ShowMessage(problem);
+        }
+    }
+
+    /// <summary>Goes on to the title screen at once, without its black screen.</summary>
+    private void Boot(int titleFrames)
+    {
+        for (var i = 0; i < 300 && _titleFrames < titleFrames; i++)
+        {
+            _console.GoUntilFrame();
+            _console.Apu.TakeSamples();
+            UpdateScreen();
+        }
+    }
+
+    /// <summary>Starts what was chosen in the menu, from the title screen or after a run.</summary>
+    private void StartRun(RunPlan plan)
+    {
+        StartConsole(_rom);
+        var game = _games[0];
+        game.Comfort.Fair = plan.Kind != RunKind.Story;
+        game.Run.Choose(plan);
+
+        if (plan.Kind == RunKind.LevelMarathon && _settings["marathon/ghost"] == 1)
+        {
+            game.Run.Best = Ghost.Load(_progress.ReadFile(RecordingName(plan.Level, plan.Warp)));
+        }
+
+        game.Extras.Begin(plan);
+        game.Watch.SkipTitle();
+        _menu.Close();
+        BlockHeldButtons();
+    }
+
+    private static string RecordingName(int level, bool warp) => $"{Progress.Recordings}/{Levels.Name(level)}{(warp ? "w" : "")}.json";
+
+    private void OnLevelBegun()
+    {
+        if (_extras.InChallenge)
+        {
+            _extras.NewTry();
+        }
+
+        if (_run.Plan?.Kind == RunKind.EggHunt)
+        {
+            _hunt.Start();
+        }
+    }
+
+    private int _eggFrames;
+
+    /// <summary>Both eggs were found after this many frames.</summary>
+    private void FinishEggHunt(int frames)
+    {
+        _eggFrames = frames;
+        _run.Finish();
+    }
+
+    /// <summary>Saves how a run ended, and shows it.</summary>
+    private void ShowResults()
+    {
+        var plan = _run.Plan;
+        var name = Levels.Name(plan.Level);
+        RunResult result;
+
+        switch (plan.Kind)
+        {
+            case RunKind.ChallengeHunt:
+                var (score, coins) = (ChallengeSource.Score(), ChallengeSource.Coins());
+                result = new RunResult(plan, 0, 0, false, score, coins);
+                _progress.Set(
+                    ($"challenge/{name}.score", Math.Max(score, _progress.Get($"challenge/{name}.score"))),
+                    ($"challenge/{name}.coins", coins | _progress.Get($"challenge/{name}.coins")));
+                break;
+
+            case RunKind.EggHunt:
+                result = new RunResult(plan, _eggFrames, _progress.Get("egg_hunt/" + name), false);
+                _eggFrames = 0;
+
+                if (result.NewBest)
+                {
+                    _progress.Set("egg_hunt/" + name, result.Frames);
+                }
+
+                break;
+
+            default:
+                int? level = plan.OneLevel ? plan.Level : null;
+                result = new RunResult(plan, _run.Frames, _progress.BestTime(level, _run.Warped), _run.Warped);
+
+                if (result.NewBest)
+                {
+                    if (_run.Recording != null)
+                    {
+                        _progress.WriteFile(RecordingName(plan.Level, _run.Warped), _run.Recording.Save());
+                    }
+
+                    _progress.Set(Progress.TimeName(level, _run.Warped), result.Frames);
+                }
+
+                break;
+        }
+
+        _menu.OpenResults(result);
+        BlockHeldButtons();
+    }
+
+    /// <summary>From a run back to the title menu, on the page it was chosen from.</summary>
+    private void ReturnToTitle(MenuOverlay.Page page)
+    {
+        PowerOn();
+        Boot(31);
+        _menu.OpenTitle(TitleImage(), page);
+        BlockHeldButtons();
+    }
+
+    public void SelectSlot(int slot)
+    {
+        if (slot == _progress.Slot)
+        {
+            return;
+        }
+
+        _progress.Select(slot);
+        _settings.SaveSlot = slot;
+        _settings.Save();
+        _accounts.LoadSession();
+    }
+
+    // --- The story of the title screen, from the Extras menu -----------------
+
+    private void ShowStory()
+    {
+        PowerOn();
+        Boot(31);
+
+        // The title screen is ready when it has set up where the story goes.
+        for (var i = 0; i < 300 && _console.CpuMemory.Read(0x16) != 0x52; i++)
+        {
+            Boot(_titleFrames + 1);
+        }
+
+        // It counts down to its story. Let it be there already.
+        _console.CpuMemory.Write(0x02, 7);
+        _console.CpuMemory.Write(0x10, 0x0F);
+        _story = true;
+        _storyEnds = false;
+        _mouseIdle = 10;
+    }
+
+    /// <summary>The story starts the title screen over when it has been told.</summary>
+    private void WatchStory()
+    {
+        if (!_story)
+        {
+            return;
+        }
+
+        var told = _console.CpuMemory.Read(0x19) != 0;
+
+        if (_storyEnds && !told)
+        {
+            EndStory();
+        }
+        else
+        {
+            _storyEnds = told;
+        }
+    }
+
+    private void EndStory()
+    {
+        _story = false;
+        ReturnToTitle(MenuOverlay.Page.Extras);
+    }
+
+    private bool EndsStory(InputEvent @event) => @event switch
+    {
+        InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } => true,
+        InputEventKey { Pressed: true, Echo: false } key => key.Keycode is Key.Enter or Key.KpEnter or Key.Escape or Key.Space
+            || _settings.Matches("ui_accept", key) || _settings.Matches("ui_back", key) || _settings.Matches("pause", key),
+        InputEventJoypadButton { Pressed: true } button => button.ButtonIndex == JoyButton.Start
+            || _settings.Matches("ui_accept", button) || _settings.Matches("ui_back", button) || _settings.Matches("pause", button),
+        _ => false,
+    };
+
+    private bool StartConsole(byte[] rom)
+    {
+        var game = MakeGame(rom);
+
+        if (game == null)
+        {
+            return false;
+        }
+
+        _hunt.Stop();
+
+        _games = new List<Game> { game };
+        _mode = PlayMode.Alone;
+        _turn = 0;
+        _nextTurn = -1;
+        Use(game);
+        _accumulator = 0;
+        _startFrames = 0;
+        _titleFrames = 0;
+        _screen = GameScreen.Other;
+        _playing = false;
+        _story = false;
+        return true;
+    }
+
+    private Game MakeGame(byte[] rom)
+    {
+        var console = new Nescafe.Console { DrawAction = _ => { } };
+
+        if (!console.LoadCartridge(rom))
+        {
+            return null;
+        }
+
+        var code = new Smb2Code(console.Cartridge);
+        var wide = new WideLevel(console, code);
+        var party = new Party(console, code, wide);
+        var comfort = new Comfort(console, code, party, _settings);
+        var run = new LevelRun(console, code, _progress, party); // after Comfort: a saved story has its own lives
+        var extras = new Extras(console, code, party, _settings, _progress, _hunt);
+        var game = new Game(console, new WideRenderer(console, NesPalette), wide, party, new TurnWatch(console, code), run, comfort, extras);
+        _ = new OnlinePlayers(console, code, party, _online, run);
+        run.LevelBegun += OnLevelBegun;
+        game.Party.Won += player => _menu.ShowMessage($"PLAYER {player + 1} WINS");
+        game.Watch.LostLife += last => OnLifeLost(game, last);
+        game.Watch.Continued += OnContinue;
+        CanPlayTogether = code.Complete;
+        return game;
+    }
+
+    private void Use(Game game)
+    {
+        _console = game.Console;
+        _sound ??= new StyleSound(_styles, _settings) { Report = _dev.ReportSounds ? text => GD.Print(text) : null };
+        _sound.Listen(_console);
+        _renderer = game.Renderer;
+        _wide = game.Wide;
+        _party = game.Party;
+        _run = game.Run;
+        _wide.Extra = _extra;
+        _extras = game.Extras;
+    }
+
+    // --- Playing together ----------------------------------------------------
+
+    public Online Online => _online;
+    public Progress Progress => _progress;
+    public Accounts Accounts => _accounts;
+    public Updater Updates => _updates;
+    public LevelRun Run => _run;
+
+    /// <summary>Whether the picture shows a level, and not the black or the card before it.</summary>
+    public bool ShowsLevel => _screen == GameScreen.Level && !_games[_turn].Watch.OnCard && _console.Ppu.FrameHasBackground;
+
+    /// <summary>For how long this level has been played, however it was started.</summary>
+    public int LevelFrames => _run.LevelFrames;
+
+    /// <summary>Whether the ROM, with its packs, still has everything this needs.</summary>
+    public bool CanPlayTogether { get; private set; }
+
+    private void PlayTogether(PlayMode mode, string[] devices)
+    {
+        _mode = mode;
+        _devices = devices;
+        _playing = false;
+
+        if (mode == PlayMode.Turns)
+        {
+            _games[0].Played = true;
+
+            for (var i = 1; i < devices.Length; i++)
+            {
+                var game = MakeGame(_rom);
+                game.Watch.SkipTitle();
+                _games.Add(game);
+            }
+        }
+        else
+        {
+            _party.Begin(mode, devices.Length);
+        }
+
+        _menu.Close();
+        BlockHeldButtons();
+        _startFrames = 60;
+    }
+
+    /// <summary>Back on the title screen, everybody chooses again how to play.</summary>
+    private void EndTogether()
+    {
+        _mode = PlayMode.Alone;
+        _party.End();
+        _games = new List<Game> { _games[_turn] };
+        _turn = 0;
+        _nextTurn = -1;
+    }
+
+    /// <summary>Taking turns: after losing a life it is the next player's turn.</summary>
+    private void OnLifeLost(Game game, bool last)
+    {
+        if (_mode != PlayMode.Turns)
+        {
+            return;
+        }
+
+        game.Out = last;
+
+        for (var i = 1; i <= _games.Count; i++)
+        {
+            var next = (_turn + i) % _games.Count;
+
+            if (!_games[next].Out)
+            {
+                _nextTurn = next;
+                game.Console.StopNow = next != _turn;
+                return;
+            }
+        }
+    }
+
+    /// <summary>Taking turns: a continue is for everybody.</summary>
+    private void OnContinue(byte left)
+    {
+        if (_mode != PlayMode.Turns || !_games.TrueForAll(g => g.Out))
+        {
+            return;
+        }
+
+        for (var i = 0; i < _games.Count; i++)
+        {
+            _games[i].Out = false;
+            _games[i].Played = i == _turn; // back at the character select screen
+
+            if (i != _turn)
+            {
+                _games[i].Watch.ContinueWith(left);
+            }
+        }
+    }
+
+    private void ChangeTurn()
+    {
+        if (_nextTurn < 0)
+        {
+            return;
+        }
+
+        if (_nextTurn != _turn)
+        {
+            _turn = _nextTurn;
+            Use(_games[_turn]);
+            BlockHeldButtons();
+
+            // The first time, the character select screen says it already.
+            if (_games[_turn].Played)
+            {
+                _menu.ShowMessage($"PLAYER {_turn + 1}");
+            }
+
+            _games[_turn].Played = true;
+        }
+
+        _nextTurn = -1;
+    }
+
+    /// <summary>The player whose buttons the game itself gets.</summary>
+    private int InCharge => _mode == PlayMode.Turns ? _turn : _party.Leader;
+
+    /// <summary>Signs around the players, from the corner of the NES screen.</summary>
+    public IEnumerable<Mark> Marks
+    {
+        get
+        {
+            if (_console == null || _screen != GameScreen.Level || !_console.Ppu.FrameHasSprites)
+            {
+                yield break;
+            }
+
+            foreach (var sprite in _console.Ppu.FrameExtra)
+            {
+                if (sprite.Note is Mark mark)
+                {
+                    yield return mark;
+                }
+            }
+        }
+    }
+
+    /// <summary>Pictures and points to draw over the level, in time with the picture.</summary>
+    public IEnumerable<object> Notes
+    {
+        get
+        {
+            if (_console == null || _screen != GameScreen.Level || !_console.Ppu.FrameHasSprites)
+            {
+                yield break;
+            }
+
+            foreach (var sprite in _console.Ppu.FrameExtra)
+            {
+                if (sprite.Note is Picture or Points)
+                {
+                    yield return sprite.Note;
+                }
+            }
+        }
+    }
+
+    /// <summary>The character each player points at, from left to right, and whether they are sure.</summary>
+    public IEnumerable<(int Place, bool Ready)> Choices
+    {
+        get
+        {
+            for (var i = 0; _party.Active && _party.Choosing && _screen == GameScreen.CharacterSelect && _console.Ppu.FrameHasBackground && i < _party.Count; i++)
+            {
+                yield return (Array.IndexOf(CharacterOrder, _party.Characters[i]), _party.Ready(i));
+            }
+        }
+    }
+
+    /// <summary>For testing: pictures of the whole area in each style.</summary>
+    public void DrawWholeArea(string path)
+    {
+        for (var style = 0; style < 3; style++)
+        {
+            var renderer = new WideRenderer(_console, NesPalette) { Style = _styles.Renderer(_console, style) };
+
+            if (renderer.Style != null)
+            {
+                renderer.Style.Placed = _extras.Layout.Placed;
+
+                if (!renderer.Style.Knows(_console.CpuMemory))
+                {
+                    GD.Print($"No area in style {style}");
+                    continue;
+                }
+            }
+
+            renderer.DrawWholeArea().SavePng($"{path}_{style}.png");
+        }
+    }
+
+    /// <summary>Whether characters are chosen on the stage of Advance, which shows three of them.</summary>
+    public bool ShowsStage => _screen == GameScreen.CharacterSelect && _renderer.Style?.Style == Styles.Advance;
+
+    public static string CharacterAt(int place) => CharacterNames[CharacterOrder[place]];
+
+    /// <summary>Who is playing, for the screens around the levels.</summary>
+    public (string Text, Color Color, int Y)? Caption
+    {
+        get
+        {
+            if (_mode == PlayMode.Alone || !_playing)
+            {
+                return null;
+            }
+
+            var onCard = _games[_turn].Watch.OnCard;
+
+            if (_screen == GameScreen.CharacterSelect && !onCard)
+            {
+                return _mode != PlayMode.Turns ? null : ($"PLAYER {InCharge + 1}", PlayerColor(InCharge), 62);
+            }
+
+            if (_mode == PlayMode.Turns && (onCard || _screen == GameScreen.GameOver))
+            {
+                return ($"PLAYER {_turn + 1}", PlayerColor(_turn), 12);
+            }
+
+            if (_mode == PlayMode.Turns || !onCard)
+            {
+                return null;
+            }
+
+            var names = new List<string>();
+
+            for (var i = 0; i < _party.Count; i++)
+            {
+                var name = CharacterNames[_party.Characters[i]];
+                names.Add(_mode == PlayMode.Versus ? $"{name} {_party.Wins[i]}" : name);
+            }
+
+            return (string.Join(_mode == PlayMode.Versus ? "  " : " + ", names), Colors.White, 12);
+        }
+    }
+
+    // The same colors as Super Mario Bros. Definitive Edition.
+    public static Color PlayerColor(int player)
+    {
+        return new Color(new[] { "5050ff", "f73910", "1a912e", "ffb762" }[player % 4]).Lerp(Colors.White, 0.4f);
+    }
+
+    private byte[] ApplyPacks(out string problem)
+    {
+        var rom = _originalRom;
+        problem = null;
+
+        foreach (var pack in _settings.ResourcePacks)
+        {
+            var file = Path.Combine(ProjectSettings.GlobalizePath(PackFolder), pack);
+
+            try
+            {
+                rom = RomPatcher.Apply(rom, File.ReadAllBytes(file));
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"Could not apply {pack}: {e.Message}");
+                problem = "COULD NOT APPLY A PACK";
+            }
+        }
+
+        return rom;
+    }
+
+    public string PackDirectory => ProjectSettings.GlobalizePath(PackFolder);
+
+    private void RestartLevel()
+    {
+        // The game's own way of starting the level over, without losing a life.
+        _console.CpuMemory.Write(GameMode, 1);
+        _extras.NewTry();
+        _menu.Close();
+    }
+
+    private byte[] FindRom()
+    {
+        var beside = Path.GetDirectoryName(OS.GetExecutablePath()) ?? "";
+        var candidates = new List<string>();
+
+        if (_dev.RomPath != null)
+        {
+            candidates.Add(_dev.RomPath);
+        }
+        else if (!_dev.NoRom)
+        {
+            candidates.Add("res://rom/smb2.nes");
+            candidates.Add(Path.Combine(beside, "smb2.nes"));
+            candidates.Add(UserRom);
+
+            if (OS.HasFeature("editor"))
+            {
+                candidates.Add(ProjectSettings.GlobalizePath("res://../smb2-xkeeper/bin/smb2.nes"));
+            }
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (!Godot.FileAccess.FileExists(candidate))
+            {
+                continue;
+            }
+
+            var data = Godot.FileAccess.GetFileAsBytes(candidate);
+
+            if (IsPlayable(data))
+            {
+                GD.Print("Loading ROM: " + candidate);
+                return data;
+            }
+
+            GD.PushWarning("Not a usable SMB2 ROM: " + candidate);
+        }
+
+        return null;
+    }
+
+    private static bool IsPlayable(byte[] data)
+    {
+        var cartridge = new Cartridge(data);
+        return !cartridge.Invalid && cartridge.MapperNumber == 4 && !cartridge.UsesChrRam
+            && cartridge.PrgRomBanks == 8 && cartridge.ChrBanks == 16;
+    }
+
+    private void ShowRomPrompt()
+    {
+        var prompt = new RomPrompt();
+        prompt.Chosen += path =>
+        {
+            var data = Godot.FileAccess.GetFileAsBytes(path);
+
+            if (!IsPlayable(data))
+            {
+                prompt.ShowProblem("That file is not a Super Mario Bros. 2 (USA) ROM.");
+                return;
+            }
+
+            using (var file = Godot.FileAccess.Open(UserRom, Godot.FileAccess.ModeFlags.Write))
+            {
+                if (file == null || !file.StoreBuffer(data))
+                {
+                    prompt.ShowProblem("The ROM could not be saved.");
+                    return;
+                }
+            }
+
+            GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene);
+        };
+
+        AddChild(prompt);
+    }
+
+    private static byte[] LoadChr(byte[] rom)
+    {
+        var start = 16 + ((rom[6] & 4) != 0 ? 512 : 0) + (rom[4] * 16384);
+        return rom.AsSpan(start, rom[5] * 8192).ToArray();
+    }
+
+    // --- Frame loop ----------------------------------------------------------
+
+    public override void _Process(double delta)
+    {
+        if (_console == null)
+        {
+            _dev.Tick(this);
+            return;
+        }
+
+        var visible = GetViewport().GetVisibleRect().Size;
+        var width = Math.Max(256, (int)Math.Ceiling(visible.X));
+        _origin = new Vector2(0, Math.Max(0, (int)(visible.Y - 240) / 2));
+        _menu.Position = new Vector2((width - 256) / 2, _origin.Y);
+        _menu.ViewSize = new Vector2(width, visible.Y);
+
+        _extra = width - 256;
+        _wide.Extra = _extra;
+        _console.Ppu.AllSprites = _settings["visuals/sprite_flicker"] == 0;
+        if (_renderer.SetColors(_settings["visuals/colours"]) && _titleFrame != null)
+        {
+            _menu.PrepareTitleArt(TitleImage());
+        }
+
+
+        ReadInput();
+
+        // The title screen keeps running behind its menu; levels are paused.
+        var paused = _menu.IsOpen && !_menu.Chatting && _screen != GameScreen.Title;
+        var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]];
+
+        if (_dev.Turbo)
+        {
+            _accumulator = NesFrameTime * speed;
+        }
+        else
+        {
+            // After a hitch, carry on instead of rushing to catch up.
+            _accumulator = Math.Min(_accumulator + (delta * speed), NesFrameTime * 4 * speed);
+        }
+
+        if (paused)
+        {
+            _accumulator = 0;
+            _run.CountPause(delta);
+        }
+
+        var ran = false;
+
+        while (_accumulator >= NesFrameTime)
+        {
+            _accumulator -= NesFrameTime;
+            RunFrame(speed);
+            SkipLoading();
+            ran = true;
+
+            if (_run.Finished)
+            {
+                ShowResults();
+                break;
+            }
+        }
+
+        WatchStory();
+        _accounts.Tick(delta);
+
+        if (ran)
+        {
+            Array.Clear(_pressed);
+            Array.Clear(_taps);
+            _mouseLeftTap = _mouseRightTap = false;
+        }
+
+        if (_screen != GameScreen.Level)
+        {
+            _online.Own = null;
+        }
+
+        _renderer.Style = _styles.Renderer(_console, _settings["visuals/style"]);
+        _menu.HasFrame = _renderer.Style is { HasPictures: true } && _console.Ppu.FrameHasBackground;
+
+        if (_renderer.Style != null)
+        {
+            _renderer.Style.Placed = _extras.Layout.Placed;
+            _renderer.Style.ForMenu = _menu.HasFrame && _menu.IsOpen && _menu.AtTitle;
+        }
+
+        if (_dev.ReportArt && _renderer.Style != null)
+        {
+            _renderer.Style.Report = text => GD.Print(text);
+        }
+
+        BlackFrames += Loading ? 1 : 0;
+        _renderer.Render(width, _screen);
+        QueueRedraw();
+        UpdateCursor(delta);
+        _dev.Tick(this);
+    }
+
+    /// <summary>Whether the game has turned its picture off to draw the next screen.</summary>
+    private bool Loading => _screen != GameScreen.Title && !_console.Ppu.FrameHasBackground;
+
+    /// <summary>
+    /// The NES needs many frames to draw a new screen, and shows nothing
+    /// meanwhile. This goes through them as fast as the computer can.
+    /// </summary>
+    private void SkipLoading()
+    {
+        if (_settings["gameplay/fast_loading"] == 0)
+        {
+            return;
+        }
+
+        var start = Time.GetTicksUsec();
+
+        for (var i = 0; i < 30 && Loading && (_dev.Turbo ? i < 6 : Time.GetTicksUsec() - start < LoadingTime); i++)
+        {
+            RunFrame(0);
+        }
+    }
+
+    private void RunFrame(int speed)
+    {
+        ApplyButtons();
+
+        try
+        {
+            _console.GoUntilFrame();
+        }
+        catch (Exception e)
+        {
+            GD.PushError("The game crashed: " + e);
+            StartConsole(_rom);
+            _menu.ShowMessage("GAME CRASHED - RESTARTED");
+            return;
+        }
+
+        UpdateScreen();
+        SetChannelVolumes();
+
+        if (ShowsLevel)
+        {
+            _run.Count();
+        }
+
+        if (_settings["difficulty/inf_lives"] == 1 && !_games[_turn].Comfort.Fair && _screen == GameScreen.Level)
+        {
+            _console.CpuMemory.Write(ExtraLives, 100); // shown as 99
+        }
+
+        _extras.Tick(_screen == GameScreen.Level);
+        var samples = _console.Apu.TakeSamples();
+        _extras.Score.Mix(samples, _settings["audio/sfx"] / 10f);
+        _sound.Tick();
+
+        if (speed > 0)
+        {
+            _sound.Mix(samples, MusicVolume, _settings["audio/sfx"] / 10f);
+            PushAudio(samples, speed);
+        }
+
+        ChangeTurn();
+    }
+
+    private void UpdateScreen()
+    {
+        var ram = _console.CpuMemory;
+        var kind = ram.Read(ScreenKind);
+
+        if (ram.Read(Milestone) == 0)
+        {
+            _screen = kind == ScreenMenu ? GameScreen.Title : GameScreen.Other;
+        }
+        else if (ScreenHas(TextRetry))
+        {
+            _screen = GameScreen.GameOver; // still counts as part of the level
+        }
+        else if (kind >= ScreenArea)
+        {
+            _screen = GameScreen.Level;
+        }
+        else
+        {
+            _screen = kind == ScreenMenu && ScreenHas(TextPlease) ? GameScreen.CharacterSelect : GameScreen.Other;
+        }
+
+        if (_screen == GameScreen.CharacterSelect)
+        {
+            _playing = true;
+        }
+        else if (_screen == GameScreen.Title && _playing)
+        {
+            _playing = false;
+
+            if (_mode != PlayMode.Alone)
+            {
+                EndTogether();
+            }
+        }
+
+        if (_screen == GameScreen.Title)
+        {
+            _run.Cancel();
+        }
+
+        if (_screen != GameScreen.Title)
+        {
+            _titleFrames = 0;
+        }
+        else if (++_titleFrames == 30)
+        {
+            // Keep a picture of the title for the menu's frame and logo.
+            _titleFrame = (byte[])_console.Ppu.BitmapData.Clone();
+        }
+    }
+
+    private bool ScreenHas(byte[] text)
+    {
+        var memory = _console.PpuMemory;
+
+        for (var i = 0; i <= 0x3C0 - text.Length; i++)
+        {
+            var j = 0;
+
+            while (j < text.Length && memory.Read((ushort)(0x2000 + i + j)) == text[j])
+            {
+                j++;
+            }
+
+            if (j == text.Length)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private Image TitleImage()
+    {
+        var image = Image.CreateEmpty(256, 240, false, Image.Format.Rgba8);
+        var data = _titleFrame ?? _console.Ppu.BitmapData;
+
+        for (var i = 0; i < data.Length; i++)
+        {
+            image.SetPixel(i % 256, i / 256, _renderer.GetColor(data[i] & 0x3F));
+        }
+
+        return image;
+    }
+
+    public override void _Draw()
+    {
+        if (_renderer?.Texture == null)
+        {
+            return;
+        }
+
+        UpdateScreenLook();
+        DrawTexture(_renderer.Texture, _origin);
+    }
+
+    // Smooth keeps every pixel sharp and only softens the edges between them,
+    // so that pixels of uneven size do not show. Plain smoothing blurs it all.
+    private const string ScreenShader = """
+        shader_type canvas_item;
+        uniform float lines = 0.0;
+
+        void fragment() {
+            vec2 pixel = UV / TEXTURE_PIXEL_SIZE;
+            vec2 size = max(fwidth(pixel), vec2(0.0001));
+            vec2 seam = floor(pixel + 0.5);
+            vec2 at = seam + clamp((pixel - seam) / size, -0.5, 0.5);
+            COLOR = texture(TEXTURE, at * TEXTURE_PIXEL_SIZE);
+            COLOR.rgb *= 1.0 - lines * (0.5 + 0.5 * cos(pixel.y * 6.2831853));
+        }
+        """;
+
+    private ShaderMaterial _screenLook;
+
+    private void UpdateScreenLook()
+    {
+        var smooth = _settings["video/visuals"] == 1;
+        var lines = _settings["visuals/scanlines"];
+        TextureFilter = smooth ? TextureFilterEnum.Linear : TextureFilterEnum.Nearest;
+
+        if (!smooth && lines == 0)
+        {
+            Material = null;
+            return;
+        }
+
+        _screenLook ??= new ShaderMaterial { Shader = new Shader { Code = ScreenShader } };
+        _screenLook.SetShaderParameter("lines", lines * 0.25f);
+        Material = _screenLook;
+    }
+
+    // --- Input ---------------------------------------------------------------
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_console == null)
+        {
+            return;
+        }
+
+        if (@event is InputEventKey { Pressed: true, Echo: false } key && HandleShortcut(key))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (_story)
+        {
+            if (EndsStory(@event))
+            {
+                EndStory();
+                GetViewport().SetInputAsHandled();
+            }
+
+            return;
+        }
+
+        if (_menu.IsOpen)
+        {
+            _menu.HandleInput(_menu.MakeInputLocal(@event));
+            BlockHeldButtons();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        switch (@event)
+        {
+            case InputEventMouseMotion:
+                _mouseIdle = 0;
+                break;
+
+            case InputEventMouseButton mouse:
+                _mouseIdle = 0;
+                HandleMouse(mouse);
+                break;
+
+            case InputEventKey { Pressed: true, Echo: false }:
+            case InputEventJoypadButton { Pressed: true }:
+                _mouseActive = false;
+                _characterTarget = -1;
+
+                if (_settings.Matches("pause", @event)
+                    || (_screen == GameScreen.Title && _settings.Matches("ui_accept", @event)))
+                {
+                    TryOpenMenu();
+                }
+
+                break;
+
+            case InputEventJoypadMotion motion when Math.Abs(motion.AxisValue) > 0.5f:
+                _mouseActive = false;
+                break;
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (_console == null)
+        {
+            return;
+        }
+
+        if (what == NotificationApplicationFocusOut)
+        {
+            AudioServer.SetBusMute(0, _settings["audio/when_not_focused"] == 0);
+
+            // Others online go on, so there it would only leave this player standing.
+            if (_settings["gameplay/pause_unfocused"] == 1 && !_menu.IsOpen && _screen == GameScreen.Level && !_online.Connected)
+            {
+                TryOpenMenu();
+            }
+        }
+        else if (what == NotificationApplicationFocusIn)
+        {
+            AudioServer.SetBusMute(0, false);
+        }
+    }
+
+    private bool HandleShortcut(InputEventKey key)
+    {
+        // The same shortcuts as Super Mario Bros. Definitive Edition.
+        switch (key.Keycode)
+        {
+            case Key.F2:
+                SaveScreenshot();
+                return true;
+
+            case Key.F4 when !key.AltPressed:
+                _settings["video/show_fps"] ^= 1;
+                _settings.Save();
+                return true;
+
+            case Key.T when _online.Connected && !_menu.IsOpen && !Array.Exists(GameSettings.Actions, a => _settings.Matches(a.Action, key)):
+                _menu.OpenChat(false);
+                BlockHeldButtons();
+                return true;
+
+            case Key.F11:
+            case Key.Enter when key.AltPressed:
+                _settings.ToggleFullscreen();
+                BlockHeldButtons();
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private void TryOpenMenu()
+    {
+        if (_startFrames > 0)
+        {
+            return;
+        }
+
+        if (_screen == GameScreen.Title)
+        {
+            _menu.OpenTitle(TitleImage());
+            BlockHeldButtons();
+        }
+        else if (_screen is GameScreen.Level or GameScreen.CharacterSelect)
+        {
+            _menu.OpenPause(_screen == GameScreen.Level);
+            BlockHeldButtons();
+        }
+    }
+
+    private readonly HashSet<string> _blocked = new();
+
+    /// <summary>
+    /// Ignores buttons that are down now until they are let go, so the press
+    /// that closes a menu does not also make the player jump.
+    /// </summary>
+    private void BlockHeldButtons()
+    {
+        foreach (var (action, _) in GameSettings.Actions)
+        {
+            if (_settings.IsPressed(action))
+            {
+                _blocked.Add(action);
+            }
+        }
+
+        Array.Fill(_blockedPads, (byte)0xFF);
+        StopMouse();
+        Array.Clear(_pressed);
+        Array.Clear(_taps);
+    }
+
+    private bool Held(string action)
+    {
+        if (!_settings.IsPressed(action))
+        {
+            _blocked.Remove(action);
+            return false;
+        }
+
+        return !_blocked.Contains(action);
+    }
+
+    private void SaveScreenshot()
+    {
+        var folder = ProjectSettings.GlobalizePath("user://screenshots");
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff") + ".png");
+        _menu.ShowMessage(GetViewport().GetTexture().GetImage().SavePng(file) == Error.Ok ? "SCREENSHOT SAVED" : "SCREENSHOT FAILED");
+    }
+
+    private void ReadInput()
+    {
+        Array.Clear(_buttons);
+        ReadPlayers();
+
+        if (_menu.IsOpen || (_mode != PlayMode.Alone && _screen is GameScreen.Level or GameScreen.CharacterSelect))
+        {
+            return;
+        }
+
+        var gameOver = _screen == GameScreen.GameOver;
+        var up = Held("move_up");
+        var down = Held("move_down");
+        var jump = Held("jump");
+
+        Set(Controller.Button.A, jump);
+        Set(Controller.Button.B, Held("run") | Held("action"));
+        Set(Controller.Button.Up, up);
+        Set(Controller.Button.Down, down);
+        Set(Controller.Button.Left, Held("move_left"));
+        Set(Controller.Button.Right, Held("move_right"));
+
+        // Pause opens our menu wherever there is one; elsewhere it is Start.
+        var ownMenu = _screen is GameScreen.Title or GameScreen.Level or GameScreen.CharacterSelect;
+        var accept = Held("ui_accept") || Input.IsKeyPressed(Key.Enter) && !Input.IsKeyPressed(Key.Alt);
+        Set(Controller.Button.Start, !ownMenu && (Held("pause") || (gameOver && (jump || accept))));
+
+        // The game over screen only listens to Select, so let Up and Down work too.
+        Set(Controller.Button.Select, Input.IsKeyPressed(Key.Backspace) || (gameOver && (up || down)));
+
+        if (MousePlays && _screen == GameScreen.Level)
+        {
+            var mouse = ReadMouse(_party.OnScreen(0).X, _console.CpuMemory.Read(PlayerScreenY));
+
+            foreach (var (button, bit) in ButtonBits)
+            {
+                Set(button, (mouse & bit) != 0);
+            }
+        }
+    }
+
+    private static readonly (Controller.Button Button, int Bit)[] ButtonBits =
+    {
+        (Controller.Button.A, 0x80), (Controller.Button.B, 0x40), (Controller.Button.Up, 8),
+        (Controller.Button.Down, 4), (Controller.Button.Left, 2), (Controller.Button.Right, 1),
+    };
+
+    /// <summary>Playing together: what each player holds on their own device.</summary>
+    private void ReadPlayers()
+    {
+        if (_mode == PlayMode.Alone)
+        {
+            return;
+        }
+
+        var shared = Array.IndexOf(_devices, GameSettings.SecondKeyboard) >= 0;
+        var mouse = Array.IndexOf(_devices, GameSettings.Keyboard);
+
+        for (var i = 0; i < _devices.Length; i++)
+        {
+            var held = _menu.IsOpen ? (byte)0 : _settings.ReadDevice(_devices[i], shared);
+            _blockedPads[i] &= held;
+            held = (byte)(held & ~_blockedPads[i]);
+
+            // The mouse belongs to whoever has the keyboard.
+            var hasMouse = _mode == PlayMode.Turns ? i == _turn && _devices[i] == GameSettings.Keyboard : i == mouse;
+
+            if (hasMouse && !_menu.IsOpen && MousePlays && _screen == GameScreen.Level)
+            {
+                var (x, y) = _party.OnScreen(i);
+                held = GameSettings.CleanDirections(held | ReadMouse(x, y));
+            }
+
+            _taps[i] |= held; // remember taps shorter than a frame
+            _party.Pads[i] = GameSettings.CleanDirections(_taps[i]);
+        }
+    }
+
+    private void Set(Controller.Button button, bool down)
+    {
+        _buttons[(int)button] |= down;
+        _pressed[(int)button] |= down; // remember taps shorter than a frame
+    }
+
+    private void ApplyButtons()
+    {
+        var together = PlayersHold();
+        var pressed = _mode == PlayMode.Alone || _screen is not (GameScreen.Level or GameScreen.CharacterSelect);
+
+        bool Down(Controller.Button button)
+        {
+            return _buttons[(int)button] || (pressed && _pressed[(int)button])
+                || Array.Exists(ButtonBits, b => b.Button == button && (together & b.Bit) != 0);
+        }
+
+        var a = Down(Controller.Button.A);
+        var start = Down(Controller.Button.Start);
+        var select = Down(Controller.Button.Select);
+        var left = Down(Controller.Button.Left);
+        var right = Down(Controller.Button.Right);
+        var up = Down(Controller.Button.Up);
+        var down = Down(Controller.Button.Down);
+
+        if (_startFrames > 0)
+        {
+            // Play Game: hold Start until the title screen is left.
+            _startFrames = _screen == GameScreen.Title ? _startFrames - 1 : 0;
+            start |= _startFrames % 8 >= 4;
+        }
+
+        if (_mouseTapA > 0) { _mouseTapA--; a = true; }
+        if (_mouseTapStart > 0) { _mouseTapStart--; start = true; }
+        if (_mouseTapSelect > 0) { _mouseTapSelect--; select = true; }
+
+        if (_characterTarget >= 0)
+        {
+            StepToCharacter(ref a, ref left, ref right);
+        }
+
+        // A real NES pad cannot press opposite directions, and SMB2 glitches if it does.
+        var controller = _console.Controller;
+        controller.setButtonState(Controller.Button.A, a);
+        controller.setButtonState(Controller.Button.B, Down(Controller.Button.B));
+        controller.setButtonState(Controller.Button.Start, start);
+        controller.setButtonState(Controller.Button.Select, select);
+        controller.setButtonState(Controller.Button.Up, up && !down);
+        controller.setButtonState(Controller.Button.Down, down && !up);
+        controller.setButtonState(Controller.Button.Left, left && !right);
+        controller.setButtonState(Controller.Button.Right, right && !left);
+    }
+
+    /// <summary>What goes to the game's own controller when playing together.</summary>
+    private int PlayersHold()
+    {
+        if (_mode == PlayMode.Alone)
+        {
+            return 0;
+        }
+
+        if (_screen is GameScreen.Level or GameScreen.CharacterSelect || _mode == PlayMode.Turns)
+        {
+            return _party.Pads[InCharge];
+        }
+
+        var all = 0;
+
+        for (var i = 0; i < _devices.Length; i++)
+        {
+            all |= _party.Pads[i];
+        }
+
+        return GameSettings.CleanDirections(all);
+    }
+
+    /// <summary>Walks the arrow to the clicked character, then picks it.</summary>
+    private void StepToCharacter(ref bool a, ref bool left, ref bool right)
+    {
+        if (_screen != GameScreen.CharacterSelect || _characterTimer > 80)
+        {
+            _characterTarget = -1;
+            return;
+        }
+
+        if (_characterTimer++ % 8 >= 4)
+        {
+            return; // let go between presses
+        }
+
+        var from = Array.IndexOf(CharacterOrder, _console.CpuMemory.Read(CurrentCharacter) & 3);
+        var to = Array.IndexOf(CharacterOrder, _characterTarget);
+
+        if (_characterTimer % 8 != 1)
+        {
+            // Keep holding what this press started with.
+            a = _console.Controller.IsPressed(Controller.Button.A);
+            left = _console.Controller.IsPressed(Controller.Button.Left);
+            right = _console.Controller.IsPressed(Controller.Button.Right);
+            return;
+        }
+
+        left = to < from;
+        right = to > from;
+        a = to == from;
+    }
+
+    // --- Sound ---------------------------------------------------------------
+
+    private void SetupAudio()
+    {
+        if (DisplayServer.GetName() == "headless")
+        {
+            return;
+        }
+
+        _audioPlayer = new AudioStreamPlayer
+        {
+            Stream = new AudioStreamGenerator { MixRate = Apu.SampleRate, BufferLength = 0.1f },
+        };
+
+        AddChild(_audioPlayer);
+        _audioPlayer.Play();
+        _playback = _audioPlayer.GetStreamPlayback() as AudioStreamGeneratorPlayback;
+
+        if (_playback == null)
+        {
+            GD.PushWarning("Could not open the audio output.");
+            return;
+        }
+
+        _audioCapacity = _playback.GetFramesAvailable();
+    }
+
+    /// <summary>
+    /// SMB2 plays music and sound effects on the same channels. An effect takes
+    /// a channel over while it sounds, so each channel follows whichever volume
+    /// belongs to what it is playing.
+    /// </summary>
+    private float MusicVolume => _menu.IsOpen && _settings["audio/menu_bgm"] == 0 ? 0 : _settings["audio/music"] / 10f;
+
+    private void SetChannelVolumes()
+    {
+        var ram = _console.CpuMemory;
+        var music = _sound.HasMusic ? 0 : MusicVolume;
+        var effects = _sound.HasEffects ? 0 : _settings["audio/sfx"] / 10f;
+
+        var volume = _console.Apu.ChannelVolume;
+        var drums = (ram.Read(MusicPlaying) & MusicWithSamples) != 0;
+        volume[0] = ram.Read(SoundEffect2) != 0 ? effects : music;
+        volume[1] = ram.Read(SoundEffect1) != 0 ? effects : music;
+        volume[2] = music;
+        volume[3] = ram.Read(SoundEffect3) != 0 ? effects : music;
+        volume[4] = ram.Read(Sample) != 0 && !drums ? effects : music;
+    }
+
+    private void PushAudio(float[] samples, int speed)
+    {
+        _dev.Record(samples);
+
+        if (_playback == null)
+        {
+            return;
+        }
+
+        var free = _playback.GetFramesAvailable();
+        const int target = Apu.SampleRate / 20; // 50 ms of sound waiting to be played
+
+        if (free >= _audioCapacity)
+        {
+            // Starting, or it ran dry: build up a cushion first.
+            for (var i = 0; i < target; i++)
+            {
+                _playback.PushFrame(new Vector2(_lastSample, _lastSample));
+            }
+
+            free -= target;
+        }
+
+        // Fast forward squeezes several samples into one.
+        for (var i = 0; i + speed <= samples.Length && free > 0; i += speed, free--)
+        {
+            var sum = 0f;
+            var side = 0f;
+
+            for (var j = 0; j < speed; j++)
+            {
+                sum += samples[i + j];
+                side += _sound.Side[i + j];
+            }
+
+            _lastSample = sum / speed;
+            side /= speed;
+            _playback.PushFrame(new Vector2(_lastSample + side, _lastSample - side));
+        }
+
+        // Nudge the playback speed (inaudibly) so the cushion keeps its size.
+        var fill = (float)(_audioCapacity - free - target) / target;
+        _audioPlayer.PitchScale = 1f + (Math.Clamp(fill, -1f, 1f) * 0.005f);
+    }
+
+    // --- Used by the developer tools -----------------------------------------
+
+    public void StartRunNow(RunPlan plan) => StartRun(plan);
+    public void PlayTogetherNow(PlayMode mode, string[] devices) => PlayTogether(mode, devices);
+    public Nescafe.Console Console => _console;
+    public GameScreen CurrentScreen => _screen;
+    public MenuOverlay Menu => _menu;
+    public Party Party => _party;
+    public Extras Extras => _extras;
+    public YoshiHunt Hunt => _hunt;
+    public int NesLeft => _renderer.NesLeft;
+    public GameSettings Settings => _settings;
+    public int BlackFrames { get; private set; }
+    public int AudioGaps => _playback?.GetSkips() ?? 0;
+}

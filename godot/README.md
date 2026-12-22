@@ -1,0 +1,336 @@
+# Super Mario Bros. 2 Definitive Edition
+
+Runs the real Super Mario Bros. 2 game code inside Godot. The game is assembled
+from the [Xkeeper0/smb2](https://github.com/Xkeeper0/smb2) disassembly (the
+source builds a byte-for-byte ROM), and the NES itself is implemented by the
+MIT-licensed [Nescafe](https://github.com/GunshipPenguin/nescafe) C# core, which
+is embedded in this project under `scripts/nes/`.
+
+Godot owns the window, integer scaling, frame pacing and input; the NES core
+produces the original 256x240 framebuffer, which is uploaded as an
+`ImageTexture` and drawn by `Main.cs`. Audio is synthesized by the embedded
+2A03 APU (pulse, triangle, noise, DMC) and streamed through Godot's
+`AudioStreamGenerator`.
+
+On top of the NES output there is a title menu, a pause menu and settings, all
+usable with keyboard, controller and mouse. The settings use the same names,
+order and values as Super Mario Bros. Definitive Edition, plus a few for this
+game. Every game keeps its own values.
+
+> A line-by-line native GDScript reimplementation of SMB2 (128 KB of 6502 plus
+> the PPU/APU) is a multi-month project. This project gives you the complete,
+> actual game running in Godot today, and a Godot-side rendering/input layer
+> that can be extended into a remaster.
+
+![Gameplay](screenshots/level_wide.png)
+
+## Requirements
+
+* Godot 4.6+ **.NET/mono** build (the standard build cannot run C#).
+* .NET SDK 8 or newer (the project targets `net8.0`).
+* A SMB2 ROM, built from the disassembly (see below).
+
+## Building the ROM from the disassembly
+
+The disassembly goes next to this project in `../smb2-xkeeper` and ships with
+`asm6f`. It is not part of this repository, so get it first. From this directory:
+
+```powershell
+git clone https://github.com/Xkeeper0/smb2 ../smb2-xkeeper
+git -C ../smb2-xkeeper checkout b73415e1953d7fdffd4957d5fb43fa7a13844c1c
+./build_rom.ps1
+```
+
+or manually:
+
+```powershell
+cd ../smb2-xkeeper
+./build.bat
+```
+
+The ROM is written to `../smb2-xkeeper/bin/smb2.nes`, which this project finds
+automatically when run from the editor. Without a ROM, the game asks for one and
+remembers it (`user://smb2.nes`).
+
+No ROM is included in this repository.
+
+## Running
+
+Open `project.godot` with the .NET Godot editor and press Play, or:
+
+```powershell
+dotnet build Smb2Godot.csproj
+"C:/Path/To/Godot_mono.exe" --path .
+```
+
+### Controls
+
+| Action | Keyboard | Controller | Mouse |
+| --- | --- | --- | --- |
+| Move | Arrow keys | Left stick or D-pad | Point; the character walks there |
+| Doors, vines / duck | Up / Down | Up / Down | Point above / below the character |
+| Jump, confirm | `Z` | A | Left button |
+| Run, pick up, throw | `X` | X or Y | Right button |
+| Pause, menu | `Esc` or `Enter` | Menu / Start | Middle button |
+
+Menus: point and click, right button goes back, the wheel moves, and either side
+of the header changes tab. LB and RB change tab on a controller. All keys and
+buttons can be changed, two for each action.
+
+Shortcuts: `F2` screenshot, `F4` FPS, `F5` reset bindings (on a bindings tab),
+`F11` or `Alt+Enter` fullscreen.
+
+Jump onto enemies and items, then press run to pick them up, and press it again
+to throw. Hold down to charge a higher jump.
+
+With the mouse, a click in a level takes the controls and the keyboard or a
+controller takes them back. The wheel turned up is Up, the middle button Down,
+and the button in the corner (or a side button) pauses. Buttons, distance and
+cursor can be changed under Settings, Mouse.
+
+### Play Game
+
+There are three save files. Each has:
+
+* **Story** - saved at every character select, so it continues with the same
+  level, lives, continues and characters.
+* **Challenges** - Challenge Hunt (five Ace Coins and a high score) and Yoshi Egg
+  Hunt: find the two eggs that are in Subspace in the place of the mushrooms, as
+  fast as possible. Finishing a level of it opens the next. The score goals in
+  `ChallengeSource.cs` are estimates.
+* **Marathon** - the whole game or a single level against the clock, with and
+  without warps, best times, medals and a ghost of the best single-level run. The
+  gold times in `Levels.cs` are estimates.
+
+Difficulty settings do not count in Marathon and Challenges, and neither do the
+features from Super Mario Advance, except that Challenges use the chosen layout
+and Robirdo. Levels appear there once they have been reached in Story, except in
+the Yoshi Egg Hunt.
+
+Extras, Story tells the story of the original title screen and comes back.
+
+### Accounts
+
+Extras, Account signs a save file in to a Butt Wipe Account, the account for every
+Definitive Edition game (`../BUTT_WIPE_ACCOUNTS.md`). Progress is synced after
+saving. If the device and the account both have something new, the player chooses.
+Progress replaced by the account's is kept in `backup_slot_N` until the next time.
+
+### Settings
+
+* **Video** - mode, size, rendering, scaling, VSync, framerate limit, visible FPS.
+* **Audio** - volumes, the version music and sound effects are from, voices and
+  menu BGM.
+* **Visuals** - game style (Classic, All-Stars or Advance), text shadows, colours, scanlines, sprite flicker, flashes, shaking,
+  level timer, extra HUD, visible timers, shown buttons.
+* **Resource Packs** - see Mods.
+* **Gameplay** - physics (Classic, All-Stars or Advance), fast forward, fast loading, slowdown, short cards, skip bonus
+  chance, auto run, pause unfocused, and the features from Super Mario Advance
+  below.
+* **Difficulty** - infinite lives, starting lives, infinite continues, where a
+  continue starts, damage, more hearts.
+* **Keyboard**, **Controller**, **Mouse** - bindings, deadzone, cursor, mouse play.
+* **Data** - ROM reverify, reset settings, back up saves, delete progress, open
+  data folder.
+
+Wide sizes show the real level on both sides. Enemies and items come in just
+outside the wide picture instead of at the edge of the NES screen, so they are
+active a little earlier than on the NES. Vertical areas and rooms of one screen
+are continued to the sides. For a game exactly as on the NES use the NES size,
+turn sprite flicker and slowdown on, and fast loading and short cards off.
+
+### Styles
+
+The look, the music, the sound effects and the physics can each be Classic (NES),
+All-Stars (SNES) or Advance (GBA). Voices are those of Advance and go with any of
+them. They work in every way to play, except that Marathon and Challenges always have
+the Classic physics.
+
+* Everything they need is part of the game, in `styles/allstars.bin` and
+  `styles/advance.bin`: the graphics, music, sounds and voices that are used, and the
+  levels of Advance. Only the Super Mario Bros. 2 ROM is asked for.
+* The look is drawn over the same NES game, so nothing plays differently. Advance
+  has some rooms built differently: with the Classic layout those are drawn with the
+  same art, but where the NES blocks are.
+* All-Stars plays the same as the NES game except for how a thrown mushroom block
+  slides. In Advance, Mario and Luigi run and turn differently, the Princess floats
+  a little shorter, and throws while running are faster.
+* The ending is still the NES one in every style.
+
+### From Super Mario Advance
+
+All are off until they are turned on, under Gameplay or Difficulty:
+
+* **Score** - points, and more for enemies beaten shortly after one another, up to
+  an extra life.
+* **Ace Coins** - five in each level. All five are an extra life.
+* **Layout** - the levels as in Super Mario Advance.
+* **Robirdo** - the boss of 3-3, in place of Mouser. Looks different with each
+  visual style.
+* **Bigger Bets** - Up, Down or the mouse wheel choose how many coins to bet in
+  Bonus Chance. The lives won are multiplied.
+* **Drop Off Vines** - jump lets go of a vine, chain or ladder.
+* **Bouncing Shells** - shells turn around at walls instead of breaking.
+* **More Hearts** - a third mushroom in each level, for five hearts, and a heart
+  for beating two enemies in a row.
+
+### Multiplayer
+
+Multiplayer, Local on the title menu, for 2 to 4 players. Everybody presses jump
+on their own controls to join.
+
+* **Take Turns** - each player has their own game; after losing a life it is the
+  next player's turn. Players can share the same controls: press jump twice.
+* **Co-op** - everybody plays the level together and shares the lives. A lost
+  player comes back after three seconds for one life.
+* **VS** - a race to the end of each level. Jumping on somebody's head stuns
+  them, and coming back costs nothing.
+
+Two players can share the keyboard. The second one uses `W` `A` `S` `D`, `G` to
+jump and `F` to run and pick up. If those keys are in use, it is the arrow keys,
+`.` and `,`. The mouse belongs to the player with the keyboard. The camera
+follows whoever is ahead, and players left behind are brought back.
+
+**Online** (2 or more computers): one player chooses Host Game, the others enter that
+player's IP and port. Over the internet the host has to forward the port (UDP) in
+their router. Everybody plays their own game and sees the others in the same area,
+with names and chat; players do not touch each other.
+
+### Mods
+
+Put `.ips` or `.bps` patches for the USA ROM in the resource packs folder
+(Settings, Resource Packs, Open Folder) and turn them on in the list. They are
+applied in memory; the ROM is never changed.
+
+## Building a Windows executable
+
+`build_exes.ps1` builds the game (Godot .NET editor and .NET export
+templates required):
+
+```powershell
+./build_exes.ps1
+```
+
+* `build/Smb2Godot.exe` - needs the Super Mario Bros. 2 ROM. Uses `smb2.nes` next to
+  it, or asks the player to choose one. The parts of All-Stars and Advance are in it.
+
+The preset in `export_presets.cfg` embeds the PCK and the .NET assemblies into
+a single executable (the .NET 8 runtime must be installed on the target
+machine). `build/` and the ROMs in `rom/` are gitignored.
+
+## Updates
+
+**Extras > Updates** looks for a newer version on the game's GitHub page,
+downloads it and restarts with it. The game also looks once when it starts, and
+puts a `!` behind Extras when there is one. Saves and settings stay.
+
+The page is one value, `Repository` in `scripts/Updater.cs`. To make a release:
+
+1. Raise `Version` in `scripts/Updater.cs` and run `./build_exes.ps1`.
+2. Make a release on GitHub with the tag `v` and that version, such as `v1.1.0`.
+3. Add `build/Smb2Godot.exe` to it under a name that ends with `Windows.exe`,
+   such as `SMB2-Windows.exe`. Never add a ROM.
+
+* The repository has to be public. The game can't see a private one, and says
+  that there are no public versions.
+* A download is only used when it matches the SHA-256 checksum GitHub lists.
+* Test it with `python ../tests/update_server.py 18765 FOLDER`, a pretend GitHub
+  that offers the files in a folder, and `--update-server http://127.0.0.1:18765/new`.
+  Installing only works in an exported build.
+
+## Developer flags
+
+Arguments after `--` script a run for testing. Times are in frames and may be a
+range (`700-800:Right` holds the key):
+
+```powershell
+"godot_mono.exe" --path . -- --turbo --play 100 --key 200:Z --shots 420 --frames 425
+```
+
+* `--rom PATH`, `--no-rom` - use another ROM, or none.
+* `--turbo` - run as fast as possible.
+* `--frames N` - quit after N frames.
+* `--key F:NAME`, `--pad F:BUTTON`, `--stick F:AXIS,VALUE`, `--mouse F:X,Y,BUTTON` - input.
+* `--shots F,F`, `--shot-dir DIR` - save screenshots.
+* `--state F:ADDR,ADDR`, `--poke F:ADDR=VALUE` - print or change game memory (hex).
+* `--play F` - start a new story, or `--play F:KIND,LEVEL` another run of `RunKind`
+  in a level from 0. `--set SECTION/KEY=VALUE` - change a setting, which stays changed.
+  `--type F:TEXT` - type.
+* `--together F:MODE:PLAYERS` - start `Turns`, `Coop` or `Versus`.
+* `--report-art`, `--report-sounds` - say what a style has no art for, and what is played.
+* `--pad F:BUTTON@DEVICE` - a button on another controller.
+* `--loopback` - online play only on this computer.
+* `--account-server URL` - use a test server for accounts.
+* `--update-server URL` - use a pretend GitHub for updates.
+* `--map F:NAME` - save a picture of the whole area.
+* `--watch` - print where enemies appear and go, and where the players are.
+* `--resize F:WxH` - resize the window.
+* `--wav PATH` - record the sound.
+
+The NES core has its own tests in `../tests/CoreTests`:
+
+```powershell
+dotnet run -c Release -- ../../godot/rom/smb2.nes
+```
+
+## Project layout
+
+```
+godot/
+├── project.godot
+├── Smb2Godot.csproj       # Godot.NET.Sdk project
+├── nuget.config           # local Godot SDK package source + nuget.org
+├── scenes/main.tscn       # Main node + Menu overlay
+├── scripts/
+│   ├── Main.cs            # runs the game: frames, input, sound
+│   ├── MenuOverlay.cs     # title menu, pause menu and settings
+│   ├── GameSettings.cs    # settings and bindings
+│   ├── WideRenderer.cs    # draws the level beside the NES screen
+│   ├── WideLevel.cs       # makes the game use the wide picture for enemies
+│   ├── TallLevel.cs       # the same for vertical areas
+│   ├── Online.cs          # online play, and drawing other players and ghosts
+│   ├── LevelRun.cs        # story, marathon and challenge runs, and their clock
+│   ├── Progress.cs        # save files
+│   ├── Accounts.cs        # Butt Wipe Accounts
+│   ├── Updater.cs         # looks for new versions and installs them
+│   ├── ChallengeSource.cs # where scores, Ace Coins and eggs come in
+│   ├── Comfort.cs         # gameplay and difficulty settings
+│   ├── Extras.cs          # the features from Super Mario Advance, one file each:
+│   │                      # Score, AceCoins, Robirdo, Bets, Moves, MoreHearts, YoshiHunt
+│   ├── AdvanceRom.cs      # reads the levels of Super Mario Advance
+│   ├── AdvanceLayout.cs   # puts them in the game
+│   ├── PixelArt.cs        # pictures the port adds, for each visual style
+│   ├── Styles.cs          # the All-Stars and Advance versions
+│   ├── StylePack.cs       # reads the files in styles/
+│   ├── StyleRenderer.cs   # draws levels in another style, StyleScreens.cs the rest
+│   ├── StyleSound.cs      # plays their music and sounds: SnesSound, SnesMixer,
+│   │                      # SnesPlayer and GbaSound
+│   ├── Physics.cs         # how the other versions run, float and throw
+│   ├── Party.cs           # several players in one game, and taking turns
+│   ├── Smb2Code.cs        # where the game's routines are (tools/make_code_table.py)
+│   ├── RomPatcher.cs      # IPS and BPS mods
+│   ├── RomPrompt.cs       # asks for a ROM
+│   ├── DevTools.cs        # scripted test runs
+│   ├── NesFont.cs         # font from the SMB2 CHR
+│   └── nes/               # Nescafe NES core (MIT), MMC3 + 2A03 APU
+├── build_rom.ps1          # assemble the ROM from ../smb2-xkeeper
+├── build_exes.ps1         # export both Windows builds
+├── export_presets.cfg     # the Windows build
+├── styles/                # graphics, sounds and levels of All-Stars and Advance
+└── rom/                   # optional place for a local ROM (gitignored)
+```
+
+## Not done yet
+
+* Leaderboards.
+* Versions for anything but Windows.
+* Save states.
+
+## Licensing and legal notes
+
+* Nescafe is MIT licensed - see `scripts/nes/LICENSE.nescafe.txt`.
+* The SMB2 disassembly has no license and is a disassembly of a Nintendo game;
+  Super Mario Bros. 2 is copyright Nintendo. Use your own legally obtained ROM.
+* `styles/` has graphics, music, sounds and levels from Super Mario All-Stars and
+  Super Mario Advance, which are copyright Nintendo as well.
+* This project is a fan project and is not affiliated with Nintendo.

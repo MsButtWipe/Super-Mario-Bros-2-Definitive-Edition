@@ -1,0 +1,195 @@
+using Godot;
+using System;
+
+namespace Smb2Godot;
+
+/// <summary>
+/// 8x8 bitmap font decoded from the SMB2 CHR ROM. The game's font lives in
+/// background CHR bank $2F: digits at tiles $D0-$D9, A-Z at $DA-$F3 and
+/// punctuation at $F4+.
+/// </summary>
+public sealed class NesFont
+{
+    private const int ChrBank = 0x2F;
+    private const int FirstTile = 0xC0;
+
+    // Characters the game's font does not have, one byte per row.
+    private static readonly (char Character, byte[] Rows)[] ExtraGlyphs =
+    {
+        ('<', new byte[] { 0x0C, 0x18, 0x30, 0x60, 0x30, 0x18, 0x0C }),
+        ('>', new byte[] { 0x60, 0x30, 0x18, 0x0C, 0x18, 0x30, 0x60 }),
+        (':', new byte[] { 0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x00 }),
+        ('/', new byte[] { 0x02, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x40 }),
+        ('+', new byte[] { 0x00, 0x18, 0x18, 0x7E, 0x18, 0x18, 0x00 }),
+        ('=', new byte[] { 0x00, 0x00, 0x7E, 0x00, 0x7E, 0x00, 0x00 }),
+        ('%', new byte[] { 0x62, 0x66, 0x0C, 0x18, 0x30, 0x66, 0x46 }),
+        ('!', new byte[] { 0x18, 0x18, 0x18, 0x18, 0x00, 0x18, 0x18 }),
+        ('(', new byte[] { 0x0C, 0x18, 0x30, 0x30, 0x30, 0x18, 0x0C }),
+        (')', new byte[] { 0x30, 0x18, 0x0C, 0x0C, 0x0C, 0x18, 0x30 }),
+        ('[', new byte[] { 0x3C, 0x30, 0x30, 0x30, 0x30, 0x30, 0x3C }),
+        (']', new byte[] { 0x3C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3C }),
+        ('_', new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7E }),
+        ('\'', new byte[] { 0x18, 0x18, 0x30, 0x00, 0x00, 0x00, 0x00 }),
+        ('&', new byte[] { 0x38, 0x6C, 0x38, 0x76, 0x6C, 0x6C, 0x3A }),
+        ('a', new byte[] { 0x00, 0x00, 0x3C, 0x06, 0x3E, 0x66, 0x3E }),
+        ('b', new byte[] { 0x60, 0x60, 0x7C, 0x76, 0x66, 0x66, 0x7C }),
+        ('c', new byte[] { 0x00, 0x00, 0x3C, 0x60, 0x60, 0x66, 0x3C }),
+        ('d', new byte[] { 0x06, 0x06, 0x3E, 0x6E, 0x66, 0x66, 0x3E }),
+        ('e', new byte[] { 0x00, 0x00, 0x3C, 0x66, 0x7E, 0x60, 0x3C }),
+        ('f', new byte[] { 0x1C, 0x36, 0x30, 0x78, 0x30, 0x30, 0x30 }),
+        ('g', new byte[] { 0x00, 0x3E, 0x66, 0x66, 0x3E, 0x06, 0x3C }),
+        ('h', new byte[] { 0x60, 0x60, 0x7C, 0x76, 0x66, 0x66, 0x66 }),
+        ('i', new byte[] { 0x18, 0x00, 0x38, 0x18, 0x18, 0x18, 0x3C }),
+        ('j', new byte[] { 0x0C, 0x00, 0x1C, 0x0C, 0x0C, 0x6C, 0x38 }),
+        ('k', new byte[] { 0x60, 0x60, 0x6C, 0x78, 0x70, 0x78, 0x6C }),
+        ('l', new byte[] { 0x38, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3C }),
+        ('m', new byte[] { 0x00, 0x00, 0x68, 0x54, 0x54, 0x44, 0x44 }),
+        ('n', new byte[] { 0x00, 0x00, 0x7C, 0x76, 0x66, 0x66, 0x66 }),
+        ('o', new byte[] { 0x00, 0x00, 0x3C, 0x66, 0x66, 0x66, 0x3C }),
+        ('p', new byte[] { 0x00, 0x00, 0x7C, 0x66, 0x7C, 0x60, 0x60 }),
+        ('q', new byte[] { 0x00, 0x00, 0x3E, 0x6E, 0x3E, 0x06, 0x06 }),
+        ('r', new byte[] { 0x00, 0x00, 0x7C, 0x76, 0x60, 0x60, 0x60 }),
+        ('s', new byte[] { 0x00, 0x00, 0x3C, 0x60, 0x3C, 0x06, 0x7C }),
+        ('t', new byte[] { 0x30, 0x30, 0x78, 0x30, 0x30, 0x36, 0x1C }),
+        ('u', new byte[] { 0x00, 0x00, 0x66, 0x66, 0x66, 0x6E, 0x3E }),
+        ('v', new byte[] { 0x00, 0x00, 0x66, 0x66, 0x66, 0x3C, 0x18 }),
+        ('w', new byte[] { 0x00, 0x00, 0x44, 0x44, 0x54, 0x54, 0x28 }),
+        ('x', new byte[] { 0x00, 0x00, 0x66, 0x3C, 0x18, 0x3C, 0x66 }),
+        ('y', new byte[] { 0x00, 0x00, 0x66, 0x66, 0x3E, 0x06, 0x3C }),
+        ('z', new byte[] { 0x00, 0x00, 0x7E, 0x0C, 0x18, 0x30, 0x7E }),
+        ('{', new byte[] { 0x0C, 0x18, 0x18, 0x30, 0x18, 0x18, 0x0C }),
+        ('|', new byte[] { 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18 }),
+        ('}', new byte[] { 0x30, 0x18, 0x18, 0x0C, 0x18, 0x18, 0x30 }),
+        ('~', new byte[] { 0x00, 0x00, 0x00, 0x3E, 0x6C, 0x00, 0x00 }),
+        ('#', new byte[] { 0x28, 0x28, 0x7C, 0x28, 0x7C, 0x28, 0x28 }),
+        ('$', new byte[] { 0x10, 0x3C, 0x50, 0x38, 0x14, 0x78, 0x10 }),
+        ('"', new byte[] { 0x3C, 0x3C, 0x3C, 0x00, 0x00, 0x00, 0x00 }),
+        ('*', new byte[] { 0x00, 0x28, 0x10, 0x7C, 0x10, 0x28, 0x00 }),
+        (';', new byte[] { 0x00, 0x38, 0x38, 0x00, 0x38, 0x18, 0x30 }),
+        ('@', new byte[] { 0x38, 0x44, 0x04, 0x34, 0x54, 0x54, 0x38 }),
+        ('\\', new byte[] { 0x00, 0x60, 0x30, 0x18, 0x0C, 0x06, 0x00 }),
+        ('^', new byte[] { 0x18, 0x3C, 0x66, 0x00, 0x00, 0x00, 0x00 }),
+        ('`', new byte[] { 0x30, 0x18, 0x0C, 0x00, 0x00, 0x00, 0x00 }),
+    };
+
+    private readonly ImageTexture _texture;
+    private readonly Rect2[] _glyphs = new Rect2[128];
+
+    public NesFont(byte[] chr)
+    {
+        var atlas = Image.CreateEmpty(16 * 8, 8 * 8, false, Image.Format.Rgba8);
+        atlas.Fill(new Color(1, 1, 1, 0));
+
+        var column = 0;
+        var row = 0;
+
+        AddGlyph(atlas, chr, ' ', 0x00, ref column, ref row, false);
+
+        for (var c = '0'; c <= '9'; c++)
+        {
+            AddGlyph(atlas, chr, c, (byte)(0xD0 + (c - '0')), ref column, ref row);
+        }
+
+        for (var c = 'A'; c <= 'Z'; c++)
+        {
+            AddGlyph(atlas, chr, c, (byte)(0xDA + (c - 'A')), ref column, ref row);
+        }
+
+        AddGlyph(atlas, chr, '-', 0xF4, ref column, ref row);
+        AddGlyph(atlas, chr, '?', 0xF5, ref column, ref row);
+        AddGlyph(atlas, chr, '.', 0xF6, ref column, ref row);
+        AddGlyph(atlas, chr, ',', 0xF7, ref column, ref row);
+
+        foreach (var (c, rows) in ExtraGlyphs)
+        {
+            var left = column * 8;
+            var top = row * 8;
+            AddGlyph(atlas, chr, c, 0, ref column, ref row, false);
+
+            for (var y = 0; y < rows.Length; y++)
+            {
+                for (var x = 0; x < 8; x++)
+                {
+                    if ((rows[y] & (0x80 >> x)) != 0)
+                    {
+                        atlas.SetPixel(left + x, top + y, Colors.White);
+                    }
+                }
+            }
+        }
+
+        _texture = ImageTexture.CreateFromImage(atlas);
+    }
+
+    private void AddGlyph(Image atlas, byte[] chr, char c, byte tile, ref int column, ref int row, bool decode = true)
+    {
+        var cellX = column * 8;
+        var cellY = row * 8;
+
+        _glyphs[c] = new Rect2(cellX, cellY, 8, 8);
+
+        if (decode)
+        {
+            var offset = (ChrBank * 1024) + ((tile - FirstTile) * 16);
+
+            for (var py = 0; py < 8; py++)
+            {
+                var lo = chr[offset + py];
+                var hi = chr[offset + 8 + py];
+
+                for (var px = 0; px < 8; px++)
+                {
+                    var bit = 7 - px;
+                    var colorIndex = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+
+                    if (colorIndex == 0)
+                    {
+                        continue;
+                    }
+
+                    atlas.SetPixel(cellX + px, cellY + py, Colors.White);
+                }
+            }
+        }
+
+        column++;
+
+        if (column == 16)
+        {
+            column = 0;
+            row++;
+        }
+    }
+
+    /// <summary>Whether text can have this character (as a capital).</summary>
+    public static bool Has(char c)
+    {
+        return c is ' ' or '-' or '?' or '.' or ',' or (>= '0' and <= '9') or (>= 'A' and <= 'Z') || Array.Exists(ExtraGlyphs, g => g.Character == c);
+    }
+
+    public int TextWidth(string text, int scale = 1)
+    {
+        return text.Length * 8 * scale;
+    }
+
+    public void Draw(CanvasItem canvas, string text, Vector2 position, Color color, int scale = 1, bool exact = false)
+    {
+        var x = position.X;
+
+        foreach (var raw in exact ? text : text.ToUpperInvariant())
+        {
+            var c = raw < 128 ? raw : '?';
+
+            if (c != ' ' && _glyphs[c].Size.X > 0)
+            {
+                canvas.DrawTextureRectRegion(
+                    _texture,
+                    new Rect2(x, position.Y, 8 * scale, 8 * scale),
+                    _glyphs[c],
+                    color);
+            }
+
+            x += 8 * scale;
+        }
+    }
+}

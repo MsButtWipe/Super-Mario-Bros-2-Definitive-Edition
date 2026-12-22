@@ -1,0 +1,484 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace Smb2Godot;
+
+/// <summary>
+/// Butt Wipe Accounts, shared by every Definitive Edition game. Each save file
+/// can be signed in to an account of its own, which keeps a copy of
+/// everything in that file. See BUTT_WIPE_ACCOUNTS.md for the rules.
+/// </summary>
+public sealed class Accounts
+{
+    public const string SessionFile = "account.json";
+    private const string Server = "https://smb-definitive-accounts.guy-fights.workers.dev";
+    private const string SavePath = "/games/smb2/save";
+    private const int KeyIterations = 100_000;
+    private const int MaxUnpacked = 8_000_000;
+    private const double SyncDelay = 5;
+
+    private sealed class Session
+    {
+        public string Username { get; set; } = "";
+        public string Token { get; set; } = "";
+        public int Revision { get; set; }
+        public string Synced { get; set; } = ""; // the hash of what was last synced
+        public long SyncedAt { get; set; }
+    }
+
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 4_000_000,
+    };
+
+    // Only files this game writes, and only inside the save file's own folder.
+    private static readonly Regex SafeName = new(@"\A([a-z_]{1,32}\.sav|" + Progress.Recordings + @"/[1-7]-[1-3]w?\.json)\z");
+
+    private readonly Progress _progress;
+    private readonly string _server;
+    private Session _session = new();
+    private (int Revision, string Data)? _conflict;
+    private double _syncIn;
+
+    public bool SignedIn => _session.Token != "";
+    public string Username => _session.Username;
+    public DateTime? SyncedAt => _session.SyncedAt == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(_session.SyncedAt).LocalDateTime;
+
+    /// <summary>This device and the account both have progress the other one lacks.</summary>
+    public bool Conflict => _conflict != null;
+
+    public string LastError { get; private set; } = "";
+    public bool Busy { get; private set; }
+
+    /// <summary>Whether progress may be replaced now: never in the middle of a game.</summary>
+    public Func<bool> CanReplace { get; set; } = () => false;
+
+    public event Action Changed;
+
+    public Accounts(Progress progress, string server)
+    {
+        _progress = progress;
+        _server = (server ?? Server).TrimEnd('/');
+        progress.Saved += QueueSync;
+        LoadSession();
+    }
+
+    public void Tick(double delta)
+    {
+        if (_syncIn > 0 && (_syncIn -= delta) <= 0)
+        {
+            _ = Sync();
+        }
+    }
+
+    // --- The sign-in, kept with the save file --------------------------------
+
+    /// <summary>Another save file was chosen, with a sign-in of its own.</summary>
+    public void LoadSession()
+    {
+        try
+        {
+            _session = _progress.ReadFile(SessionFile) is { } text ? JsonSerializer.Deserialize<Session>(text) ?? new() : new();
+        }
+        catch (JsonException)
+        {
+            _session = new();
+        }
+
+        _conflict = null;
+        _syncIn = 0;
+        LastError = "";
+        Changed?.Invoke();
+    }
+
+    private void SaveSession() => _progress.WriteFile(SessionFile, JsonSerializer.Serialize(_session));
+
+    private void ForgetSession()
+    {
+        _session = new();
+        _conflict = null;
+        var file = Path.Combine(_progress.Folder, SessionFile);
+
+        if (File.Exists(file))
+        {
+            File.Delete(file);
+        }
+    }
+
+    // --- Signing in and out. Each returns "" or what went wrong. --------------
+
+    /// <summary>The recovery code of a new account or password, to be shown once.</summary>
+    public string RecoveryCode { get; private set; } = "";
+
+    public void ForgetCode() => RecoveryCode = "";
+
+    public async Task<string> SignUp(string name, string password) => await Start("/signup", new() { ["username"] = name, ["key"] = await MakeKey(name, password) });
+
+    public async Task<string> LogIn(string name, string password) => await Start("/login", new() { ["username"] = name, ["key"] = await MakeKey(name, password) });
+
+    public async Task<string> Recover(string name, string code, string password) =>
+        await Start("/recover", new() { ["username"] = name, ["recovery_code"] = code, ["new_key"] = await MakeKey(name, password) });
+
+    private async Task<string> Start(string path, Dictionary<string, object> body)
+    {
+        var (answer, error) = await Request(HttpMethod.Post, path, body);
+
+        if (error == "" && Text(answer, "token") is { Length: > 0 } token)
+        {
+            _session = new Session { Username = Text(answer, "username"), Token = token };
+            SaveSession();
+            RecoveryCode = Text(answer, "recovery_code");
+        }
+        else if (error == "")
+        {
+            error = "server_error";
+        }
+
+        Changed?.Invoke();
+        return error;
+    }
+
+    public async Task LogOut()
+    {
+        await Request(HttpMethod.Post, "/logout", new());
+        ForgetSession();
+        LastError = "";
+        Changed?.Invoke();
+    }
+
+    public async Task<string> Delete(string password)
+    {
+        var (_, error) = await Request(HttpMethod.Post, "/delete-account", new() { ["key"] = await MakeKey(Username, password) });
+
+        if (error == "")
+        {
+            ForgetSession();
+            Changed?.Invoke();
+        }
+
+        return error;
+    }
+
+    // --- Syncing -------------------------------------------------------------
+
+    private void QueueSync()
+    {
+        if (SignedIn && !Conflict)
+        {
+            _syncIn = SyncDelay;
+        }
+    }
+
+    /// <summary>
+    /// Brings the save file and the account together. If both have something
+    /// new, both are left alone until the player chooses.
+    /// </summary>
+    public async Task Sync()
+    {
+        if (Busy || !SignedIn || Conflict)
+        {
+            return;
+        }
+
+        Busy = true;
+        var session = _session;
+
+        try
+        {
+            var (remote, error) = await Request(HttpMethod.Get, SavePath);
+
+            if (error != "" || session != _session)
+            {
+                return;
+            }
+
+            var revision = Number(remote, "revision");
+            var data = Text(remote, "data");
+            var (localData, localHash) = Pack();
+            var localIsNew = localHash != _session.Synced && !Progress.IsEmpty(_progress.Slot);
+            var remoteIsNew = revision > 0 && revision != _session.Revision;
+
+            if (remoteIsNew && localIsNew && HashOf(data) != localHash)
+            {
+                _conflict = (revision, data);
+            }
+            else if (remoteIsNew)
+            {
+                if (CanReplace())
+                {
+                    UseRemote(revision, data);
+                }
+            }
+            else if (localIsNew || revision == 0)
+            {
+                await Upload(localData, localHash, revision);
+            }
+        }
+        finally
+        {
+            Busy = false;
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task Upload(string data, string hash, int baseRevision)
+    {
+        var session = _session;
+        var (answer, error) = await Request(HttpMethod.Put, SavePath, new() { ["base_revision"] = baseRevision, ["data"] = data });
+
+        if (session != _session)
+        {
+            return;
+        }
+
+        if (error == "")
+        {
+            _session.Revision = Number(answer, "revision");
+            _session.Synced = hash;
+            _session.SyncedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            SaveSession();
+        }
+        else if (error == "newer_save")
+        {
+            QueueSync();
+        }
+    }
+
+    private void UseRemote(int revision, string data)
+    {
+        _conflict = null;
+
+        if (!Unpack(data))
+        {
+            LastError = "damaged_save";
+            return;
+        }
+
+        _session.Revision = revision;
+        _session.Synced = HashOf(data);
+        _session.SyncedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        SaveSession();
+        _progress.Reload();
+    }
+
+    /// <summary>The player chose which of two saves to keep.</summary>
+    public async Task Resolve(bool keepThisDevice)
+    {
+        if (_conflict is not var (revision, data) || Busy)
+        {
+            return;
+        }
+
+        if (!keepThisDevice)
+        {
+            UseRemote(revision, data);
+            Changed?.Invoke();
+            return;
+        }
+
+        _conflict = null;
+        Busy = true;
+
+        try
+        {
+            var (localData, localHash) = Pack();
+            await Upload(localData, localHash, revision);
+        }
+        finally
+        {
+            Busy = false;
+            Changed?.Invoke();
+        }
+    }
+
+    // --- Packing a save file into one piece of text --------------------------
+
+    private (string Data, string Hash) Pack()
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        if (Directory.Exists(_progress.Folder))
+        {
+            foreach (var file in Directory.GetFiles(_progress.Folder, "*", SearchOption.AllDirectories))
+            {
+                var name = Path.GetRelativePath(_progress.Folder, file).Replace('\\', '/');
+
+                if (SafeName.IsMatch(name))
+                {
+                    files[name] = File.ReadAllText(file);
+                }
+            }
+        }
+
+        var text = JsonSerializer.Serialize(new { format = 1, files });
+        var data = new MemoryStream();
+
+        using (var zip = new GZipStream(data, CompressionLevel.SmallestSize))
+        {
+            zip.Write(Encoding.UTF8.GetBytes(text));
+        }
+
+        return (Convert.ToBase64String(data.ToArray()), Hash(text));
+    }
+
+    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private static string HashOf(string data) => Hash(UnpackText(data) ?? "");
+
+    private static string UnpackText(string data)
+    {
+        try
+        {
+            using var zip = new GZipStream(new MemoryStream(Convert.FromBase64String(data)), CompressionMode.Decompress);
+            var buffer = new byte[MaxUnpacked + 1];
+            var length = zip.ReadAtLeast(buffer, buffer.Length, false);
+            return length > MaxUnpacked ? null : Encoding.UTF8.GetString(buffer, 0, length);
+        }
+        catch (Exception e) when (e is FormatException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Replaces the save file. What was there is kept in "backup_slot_N" until the next time.</summary>
+    private bool Unpack(string data)
+    {
+        var files = new Dictionary<string, string>();
+
+        try
+        {
+            using var json = JsonDocument.Parse(UnpackText(data) ?? "");
+
+            if (json.RootElement.GetProperty("format").GetInt32() != 1)
+            {
+                return false;
+            }
+
+            foreach (var file in json.RootElement.GetProperty("files").EnumerateObject())
+            {
+                if (!SafeName.IsMatch(file.Name))
+                {
+                    return false;
+                }
+
+                files[file.Name] = file.Value.GetString();
+            }
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+
+        if (files.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var folder = _progress.Folder;
+            var backup = Path.Combine(Path.GetDirectoryName(folder)!, "backup_" + Path.GetFileName(folder));
+
+            if (Directory.Exists(folder))
+            {
+                if (Directory.Exists(backup))
+                {
+                    Directory.Delete(backup, true);
+                }
+
+                Directory.Move(folder, backup);
+                File.Delete(Path.Combine(backup, SessionFile));
+            }
+
+            foreach (var (name, text) in files)
+            {
+                _progress.WriteFile(name, text);
+            }
+
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // --- Talking to the server -----------------------------------------------
+
+    /// <summary>Turns a password into a key slowly, so the password itself never leaves the device. Every game has to do exactly this.</summary>
+    private static Task<string> MakeKey(string name, string password) => Task.Run(() => Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(
+        Encoding.UTF8.GetBytes(password), Encoding.UTF8.GetBytes("smbde:" + name.ToLowerInvariant()), KeyIterations, HashAlgorithmName.SHA256, 32)).ToLowerInvariant());
+
+    private async Task<(JsonElement Answer, string Error)> Request(HttpMethod method, string path, Dictionary<string, object> body = null)
+    {
+        var session = _session;
+        var (answer, error) = await Send(method, path, body);
+
+        if (session == _session)
+        {
+            LastError = error;
+
+            if (error == "signed_out" && SignedIn)
+            {
+                ForgetSession();
+                Changed?.Invoke();
+            }
+        }
+
+        return (answer, error);
+    }
+
+    private async Task<(JsonElement Answer, string Error)> Send(HttpMethod method, string path, Dictionary<string, object> body)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(method, _server + "/v1" + path);
+
+            if (body != null)
+            {
+                request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            }
+
+            if (SignedIn)
+            {
+                request.Headers.Authorization = new("Bearer", _session.Token);
+            }
+
+            using var response = await Http.SendAsync(request);
+            var text = await response.Content.ReadAsStringAsync();
+
+            if (response.IsSuccessStatusCode && text == "")
+            {
+                return (default, "");
+            }
+
+            using var json = JsonDocument.Parse(text);
+            var answer = json.RootElement.Clone();
+            var error = Text(answer, "error");
+            return (answer, error != "" ? error : response.IsSuccessStatusCode ? "" : "server_error");
+        }
+        catch (JsonException)
+        {
+            return (default, "server_error");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            return (default, "offline");
+        }
+    }
+
+    private static string Text(JsonElement answer, string name) =>
+        answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : "";
+
+    private static int Number(JsonElement answer, string name) =>
+        answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : 0;
+}

@@ -1,0 +1,162 @@
+# Name in the port = label in the disassembly, or: label > instruction after it
+# (> + instruction: the place just after that instruction)
+
+# Widescreen
+InitArea=AreaInitialization_HorizontalArea
+SpawnColumn=CheckObjectHorizontalSpawnBoundaries
+CreateLevelObject=CheckObjectHorizontalSpawnBoundaries_InitializePage_CreateObject
+ObjectStart=AreaMainRoutine_ObjectBehavior
+ObjectsDone=AreaMainRoutine_ObjectBehavior > LDA SwarmType
+ClipSprites=ScreenSpriteClipping_Horizontal
+DespawnCheck=HandleEnemyScreenBounds > LDA ScreenBoundaryLeftLo
+Despawn=HandleEnemyScreenBounds_CheckDeathSquawk
+FindPlayerSide=EnemyFindWhichSidePlayerIsOn
+BeezoDive=EnemyBeezoDiveSetup
+AlbatossSwarm=Swarm_AlbatossCarryingBobOmb > STY byte_RAM_1
+AlbatossStart=loc_BANK2_9228 > RTS
+HealthBar=AreaSecondaryRoutine_HealthBar
+HealthBarDone=AreaSecondaryRoutine_POW
+
+# Playing together
+AreaRoutine=AreaMainRoutine
+AfterPlayerWide=RunFrame_Horizontal_AfterPlayerState
+AfterPlayerTall=RunFrame_Vertical_AfterPlayerState
+AfterPlayerSub=loc_BANKF_F115
+FrameCommon=RunFrame_Common
+CameraSpeed=GetMoveCameraX_Exit
+AreaEdges=PlayerAreaBoundaryCollision
+AreaEdgeHit=PlayerAreaBoundaryCollision_BoundaryHit
+PlayerStateRoutine=HandlePlayerState
+DrawPlayer=RenderPlayer
+PitCheck=SetPlayerScreenPosition_Below
+KillPlayer=KillPlayer
+DeathSound=loc_BANKF_F749
+LoseLife=LoseALife
+AfterLosingLife=SetGameModeAfterDeath
+CollisionLoop=CheckObjectCollision_Loop
+CollisionNext=CheckObjectCollision_Next
+AreaReset=DoAreaReset
+HideSprites=HideAllSprites
+SwitchBank=ChangeMappedPRGBank
+CopyStats=CopyCharacterStatsAndStuff
+LevelCard=DisplayLevelTitleCardAndMore
+StartLevel=StartLevel
+EndOfLevel=EndOfLevel
+CharacterMenu=DoCharacterSelectMenu
+CharacterArrow=loc_BANKF_E311
+CharacterIdle=loc_BANKF_E2E8
+CharacterChosen=loc_BANKF_E3AE
+ContinueGame=ContinueGame
+GameOver=DoGameOverStuff
+
+# Vertical areas wider than the NES screen
+AreaStart=AreaInitialization
+TallLoop=VerticalLevel_Loop
+PlayerAcross=ApplyPlayerPhysicsX > STA PlayerXHi
+ObjectAcross=ApplyObjectPhysics_HorizontalSpecialCases > LDY IsHorizontalLevel
+ObjectAcrossHi=ApplyObjectPhysics_PositionHi
+ObjectMoved=ApplyObjectPhysics_Exit
+PlayerTile=sub_BANK0_924F > LDA IsHorizontalLevel
+PlayerTileY=loc_BANK0_927D
+ObjectTile=sub_BANK3_BB87 > LDA IsHorizontalLevel
+ObjectTileY=loc_BANK3_BBB5
+TilePage0=sub_BANK0_92C1 > STA byte_RAM_E8
+TilePage3=sub_BANK3_BC2E > STA byte_RAM_E8
+TileAddress0=SetTileOffsetAndAreaPageAddr_Bank1 > LDA byte_RAM_E6
+TileAddress3=SetTileOffsetAndAreaPageAddr > LDA byte_RAM_E6
+ReplaceAcross0=ReplaceTile_Bank0 > BEQ ReplaceTile_StoreXHi_Bank0
+ReplaceAcross3=ReplaceTile > BEQ ReplaceTile_StoreXHi
+ReplaceStore0=loc_BANK0_937C > STA (byte_RAM_1), Y
+ReplaceStore3=ReplaceTile > STA (byte_RAM_1), Y
+HitboxA=CheckObjectCollision_ReadHitbox_Left > LDA IsHorizontalLevel
+HitboxAHeight=CheckObjectCollision_ReadHitbox_Height
+HitboxB=CheckObjectCollision_OtherObjectReadHitbox_Left > LDA IsHorizontalLevel
+HitboxBHeight=CheckObjectCollision_OtherObjectReadHitbox_Height
+HitWrap=CheckHitboxCollision_CheckDimensionWrap
+HitNoWrap=CheckHitboxCollision_CheckDimensionNoWrap
+Explode=ExplodeNearbyBlocks > CMP #$0B
+ExplodeExit=ExplodeNearbyBlocks_Exit
+SnapObject=loc_BANK2_96AD > BEQ loc_BANK2_96D4
+SnapPlayer0=SnapPlayerToTile > BEQ SnapPlayerToTile_Exit
+SnapPlayer3=SnapPlayerToTile_Bank3 > BEQ SnapPlayerToTile_Exit_Bank3
+
+# Choosing characters together, and the lives to start with
+CharacterWait=CharacterSelectMenuLoop
+CharacterLoop=CharacterSelectMenuLoop > LDA Player1JoypadPress
+FirstLives=ContinueGame > STA ExtraLives
+
+# Several players in vertical areas
+DyingBelow=HandlePlayerState_Dying > CMP #02
+VerticalScroll=DetermineVerticalScroll
+ScrollStops=loc_BANK0_819C
+
+# Comfort: less waiting and flickering
+FlickerSlot=NextSpriteFlickerSlot
+CardWait=PreLevelTitleCard_PauseLoop
+ChosenWait1=loc_BANKF_E3D6
+ChosenWait2=loc_BANKF_E3EC
+BonusChance=EndOfLevelSlotMachine
+NextLevel=GoToNextLevel
+SkyFlash=AreaSecondaryRoutine
+QuakeOffset=AreaSecondaryRoutine_POW_OffsetScreen > STA BackgroundYOffset
+Hurt=DamagePlayer
+
+# Starting at a level, and the end of a run
+WorldStart=GoToWorldStartingLevel
+ChooseForLevel=LevelStartCharacterSelectMenu
+Ending=EndingSceneRoutine
+WarpZone=DoWorldWarp
+
+# Running without holding the button
+RunLimit=loc_BANK0_8DE0
+RunLimited=loc_BANK0_8E05
+
+# Extras (? means a game without the routine still plays): Advance's level layouts
+?LevelCopied=StartLevel > + JSR CopyLevelDataToMemory
+?LevelLoaded=StartLevel > + JSR LoadCurrentArea
+?JarCopied=InitializeJar > + JSR CopyEnemyDataToMemory
+?JarLoaded=InitializeJar > + JSR ClearSubAreaTileLayout
+
+# Dropping off vines, bouncing shells, betting several coins
+?AttemptOver=ResetAreaAndProcessGameMode_NotTitleCard > + STA EnemiesKilledForHeart
+?Climbing=HandlePlayerState_Climbing
+?ShellWall=EnemyBehavior_Shell > BEQ EnemyBehavior_Shell_Slide
+?ShellSlide=EnemyBehavior_Shell_Slide
+?BetStart=StartSlotMachine
+?BetWon=AddSlotMachineExtraLives
+?WaitFrame=WaitForNMI
+?BetShown=AddSlotMachineExtraLives > STA PPUBuffer_Player1UpText + 11
+
+# More hearts
+?HeartFill=RestorePlayerToFullHealth > STA PlayerHealth
+?HeartPickup=CheckCollisionWithPlayer > BCC CheckCollisionWithPlayer_Exit
+?HeartDrawn=AreaSecondaryRoutine_HealthBar_Loop > STA SpriteDMAArea + 1, Y
+?EnemyGone=EnemyDeathMaybe
+?SubspaceMushroom=DoSubspaceTileRemap_CheckCreateMushroom > LDA Mushroom1Pulled, Y
+?MushroomTaken=EnemyBehavior_PickUpMushroom
+
+# Robirdo, and things drawn in place of the game's own
+?RenderSprite=RenderSprite
+?RenderPlain=RenderSprite_NotAlbatoss
+?MouserMove=EnemyBehavior_Mouser_Move
+?MouserPhysics=EnemyBehavior_Mouser_PhysicsX
+?SpitSlot=sub_BANK2_95E5
+?SetAttributes=SetEnemyAttributes
+
+# Going straight to a level, for the Yoshi Egg hunt, and staying there
+?ChooseStart=LevelStartCharacterSelectMenu
+?ChooseEnd=LevelStartCharacterSelectMenu > + JSR DoCharacterSelectMenu
+?AttemptEnds=ResetAreaAndProcessGameMode > LDY GameMode
+
+# How characters move in the other versions of the game
+?WalkFaster=loc_BANK0_8C6F > LDA PlayerXVelocity
+?WalkedFaster=ResetCrouchJumpTimer
+?WalkSlower=sub_BANK0_8D2C > LDA PlayerXVelocity
+?WalkedSlower=loc_BANK0_8D4D
+?FloatStart=PlayerStartJump_SetYVelocity > LDA JumpFloatLength
+?ThrowSpeed=loc_BANK0_8E89 > STA ObjectXVelocity, X
+?BlockLands=loc_BANK2_970D
+
+# Subspace wider than the NES screen
+SubspaceMade=GenerateSubspaceArea > RTS
+SubspaceTile=DoSubspaceTileRemap

@@ -1,0 +1,17 @@
+# Never upload a ROM or a build
+*.nes
+*.sfc
+*.smc
+*.gba
+*.chr
+build/
+bin/
+obj/
+.godot/
+*.exe
+*.user
+# Someone else's repository, see godot/README.md
+smb2-xkeeper/
+backup-*/
+# Only this computer's path to Godot
+nuget.config

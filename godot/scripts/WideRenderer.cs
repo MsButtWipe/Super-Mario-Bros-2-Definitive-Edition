@@ -1,0 +1,645 @@
+using Godot;
+using Nescafe;
+using System;
+
+namespace Smb2Godot;
+
+/// <summary>What the game is currently showing.</summary>
+public enum GameScreen
+{
+    Title,
+    CharacterSelect,
+    Level,
+    GameOver,
+    Other,
+}
+
+/// <summary>
+/// Builds the final picture: the NES frame, extended to the width of the view.
+/// In horizontal levels the extra area is drawn from the level map SMB2 keeps
+/// in its work RAM, so it always shows the real level on both sides.
+/// Sprites beside the NES screen come from <see cref="WideLevel"/>.
+/// </summary>
+public sealed class WideRenderer
+{
+    // SMB2 work RAM
+    private const ushort LevelMap = 0x6000;
+    private const ushort ScreenLeftHi = 0x04BE;
+    private const ushort ScreenLeftLo = 0x04C0;
+    private const ushort ScreenTopHi = 0x00CA;
+    private const ushort ScreenTopLo = 0x00CB;
+    private const ushort InSubspaceOrJar = 0x0628;
+
+    private const int PageSize = 0xF0;
+
+    private readonly Nescafe.Console _console;
+    private readonly byte[] _rgba = new byte[64 * 4];
+    private readonly Color[] _palette;
+    private int _colors = -1;
+    private readonly int _tileQuads;
+
+    // What is in a pixel beside the NES screen, for the sprites in front of it
+    private const byte Solid = 1;
+    private const byte Taken = 2;
+
+    private byte[] _row = Array.Empty<byte>();
+    private byte[] _content = Array.Empty<byte>();
+    private byte[] _pixels = Array.Empty<byte>();
+    private Image _image;
+    private int _width;
+
+    public ImageTexture Texture { get; private set; }
+
+    /// <summary>Where the NES screen's left edge is inside the picture.</summary>
+    public int NesLeft { get; private set; }
+
+    public WideRenderer(Nescafe.Console console, Color[] palette)
+    {
+        _console = console;
+        _tileQuads = FindTileQuads(console.Cartridge);
+
+        _palette = palette;
+        SetColors(0);
+    }
+
+    /// <summary>Shows the colours as they are, vivid, soft or grey.</summary>
+    /// <summary>Returns whether the colors are different now.</summary>
+    public bool SetColors(int style)
+    {
+        if (style == _colors)
+        {
+            return false;
+        }
+
+        _colors = style;
+
+        for (var i = 0; i < 64; i++)
+        {
+            var color = _palette[i];
+            var grey = (color.R * 0.299f) + (color.G * 0.587f) + (color.B * 0.114f);
+            var (strength, light) = style switch { 1 => (1.35f, 0f), 2 => (0.7f, 0.06f), 3 => (0f, 0f), _ => (1f, 0f) };
+
+            byte Mix(float part) => (byte)Math.Clamp((int)Math.Round(((grey + ((part - grey) * strength)) * (1 - light) + light) * 255), 0, 255);
+
+            _rgba[i * 4] = Mix(color.R);
+            _rgba[(i * 4) + 1] = Mix(color.G);
+            _rgba[(i * 4) + 2] = Mix(color.B);
+            _rgba[(i * 4) + 3] = 255;
+        }
+
+        return true;
+    }
+
+    public Color GetColor(int i) => Color.Color8(_rgba[i * 4], _rgba[(i * 4) + 1], _rgba[(i * 4) + 2]);
+
+    /// <summary>
+    /// Finds the pointers to the four tables of 2x2 tile blocks in the ROM by
+    /// looking for the code that reads them, so other revisions and mods work.
+    /// Returns the address of the pointer table, or -1.
+    /// </summary>
+    private static int FindTileQuads(Cartridge cartridge)
+    {
+        var size = cartridge.PrgRomBanks * 0x4000;
+
+        for (var i = 0; i < size - 10; i++)
+        {
+            // LDA lo,Y / STA $00 / LDA hi,Y / STA $01
+            if (cartridge.ReadPrgRom(i) != 0xB9 || cartridge.ReadPrgRom(i + 3) != 0x85 || cartridge.ReadPrgRom(i + 4) != 0x00
+                || cartridge.ReadPrgRom(i + 5) != 0xB9 || cartridge.ReadPrgRom(i + 8) != 0x85 || cartridge.ReadPrgRom(i + 9) != 0x01)
+            {
+                continue;
+            }
+
+            var lo = cartridge.ReadPrgRom(i + 1) | (cartridge.ReadPrgRom(i + 2) << 8);
+            var hi = cartridge.ReadPrgRom(i + 6) | (cartridge.ReadPrgRom(i + 7) << 8);
+
+            // The tables live in the last 16 KB, which is always mapped at $C000.
+            if (lo >= 0xC000 && hi == lo + 4)
+            {
+                return lo;
+            }
+        }
+
+        return -1;
+    }
+
+    public void Render(int width, GameScreen screen)
+    {
+        EnsureSize(width);
+
+        var extra = width - 256;
+        NesLeft = extra / 2;
+
+        // The game can still count as in the level when it shows Warp or Game Over.
+        if (Style != null && (Style.RenderScreen(width, NesLeft) || (screen == GameScreen.Level && RenderStyled(extra))))
+        {
+            Buffer.BlockCopy(Style.Pixels, 0, _pixels, 0, _pixels.Length);
+            Update();
+            return;
+        }
+
+        if (extra <= 0)
+        {
+            NesLeft = 0;
+            CopyFrame();
+        }
+        else
+        {
+            switch (screen)
+            {
+                case GameScreen.Level:
+                    RenderLevel(extra);
+                    break;
+
+                case GameScreen.CharacterSelect:
+                    CopyFrame();
+                    ExtendCharacterSelect();
+                    break;
+
+                case GameScreen.Title:
+                    CopyFrame();
+                    ExtendEdges();
+                    break;
+
+                default:
+                    FillSides(_console.Ppu.FramePalette[0]);
+                    CopyFrame();
+                    break;
+            }
+        }
+
+        for (var i = 0; i < _row.Length; i++)
+        {
+            Buffer.BlockCopy(_rgba, (_row[i] & 0x3F) * 4, _pixels, i * 4, 4);
+        }
+
+        Update();
+    }
+
+    private void Update()
+    {
+        _image.SetData(_width, 240, false, Image.Format.Rgba8, _pixels);
+        Texture.Update(_image);
+    }
+
+    /// <summary>Draws levels with the art of a remake, or null for the NES art.</summary>
+    public StyleRenderer Style
+    {
+        get => _style;
+        set
+        {
+            _style = value;
+
+            if (value != null)
+            {
+                Buffer.BlockCopy(_rgba, 0, value.NesColors, 0, _rgba.Length);
+            }
+        }
+    }
+
+    private StyleRenderer _style;
+
+    /// <summary>
+    /// A level in another style. Works out what part of the area to show just
+    /// as <see cref="RenderLevel"/> does. Returns false if it has to be the NES picture.
+    /// </summary>
+    private bool RenderStyled(int extra)
+    {
+        var ram = _console.CpuMemory;
+        var ppu = _console.Ppu;
+
+        if (!ppu.FrameHasBackground || !Style.Knows(ram))
+        {
+            return false;
+        }
+
+        var scroll = ppu.FrameScroll;
+        var scrollY = (((scroll >> 5) & 0x1F) * 8) + ((scroll >> 12) & 7);
+        var wide = WideLevel.IsWide(ram);
+        var show = wide || _wasWide;
+        _wasWide = wide;
+
+        if (show)
+        {
+            var shown = ((scroll & 0x1F) * 8) + ppu.FrameFineX;
+            var camera = (ram.Read(ScreenLeftHi) * 256) + ram.Read(ScreenLeftLo);
+            camera += Mod(shown - camera + 128, 256) - 128;
+            var levelWidth = WideLevel.LevelWidth(ram);
+            NesLeft = extra <= 0 ? 0 : WideLevel.LeftPart(camera, levelWidth, extra);
+            Style.Render(_width, NesLeft, camera - NesLeft, scrollY, false, (column, row) =>
+            {
+                column = Math.Clamp(column, 0, (levelWidth / 16) - 1);
+                var place = (column / 16 * PageSize) + (row * 16) + (column & 15);
+                return new StyleRenderer.Place(ram.Read((ushort)(LevelMap + place)), place);
+            });
+            return true;
+        }
+
+        if (TallLevel.IsTall(ram) || ram.Read(InSubspaceOrJar) == 1)
+        {
+            var camera = (short)((ram.Read(ScreenTopHi) << 8) | ram.Read(ScreenTopLo));
+            var jar = ram.Read(InSubspaceOrJar) == 1;
+            camera += (short)(Mod(scrollY - camera + 120, 240) - 120);
+            Style.Render(_width, NesLeft, -NesLeft, camera, true, (column, row) =>
+            {
+                var page = jar ? 10 : Math.Clamp(row / 15, 0, 9);
+                var line = Mod(row, 15);
+                var place = column is < 0 or > 15 ? -1 : ((jar ? 0 : page) * PageSize) + (line * 16) + column;
+                return new StyleRenderer.Place(TallLevel.Tile(ram, page, line, column), place);
+            });
+            return true;
+        }
+
+        // Subspace: what was on the screen, in a mirror. What was changed there
+        // since is only in the game's own copy of it.
+        var first = WideLevel.SubspaceColumn(ram);
+        var columns = WideLevel.LevelWidth(ram) / 16;
+        NesLeft = WideLevel.LeftPartInSubspace(ram, extra);
+        Style.Render(_width, NesLeft, -NesLeft, scrollY, false, (column, row) =>
+        {
+            var from = Math.Clamp(first + 15 - column, 0, columns - 1);
+            var beyond = from != first + 15 - column;
+            var place = (from / 16 * PageSize) + (row * 16) + (from & 15);
+            var block = ram.Read((ushort)(LevelMap + place));
+            var now = TallLevel.Tile(ram, TallLevel.JarPage, row, column);
+            return TallLevel.IsInSubspace(block, now) && block is not (0x41 or 0x42) ? new StyleRenderer.Place(block, place, !beyond) : new StyleRenderer.Place(now, -1);
+        });
+        return true;
+    }
+
+    private void CopyFrame()
+    {
+        var frame = _console.Ppu.BitmapData;
+
+        for (var y = 0; y < 240; y++)
+        {
+            Buffer.BlockCopy(frame, y * 256, _row, (y * _width) + NesLeft, 256);
+        }
+    }
+
+    private void FillSides(byte color)
+    {
+        Array.Fill(_row, color);
+    }
+
+    /// <summary>Repeats the 16 pixels at each edge (the title screen's red curtain).</summary>
+    private void ExtendEdges()
+    {
+        for (var y = 0; y < 240; y++)
+        {
+            var line = y * _width;
+
+            for (var x = 0; x < NesLeft; x++)
+            {
+                _row[line + x] = _row[line + NesLeft + Mod(x - NesLeft, 16)];
+            }
+
+            for (var x = NesLeft + 256; x < _width; x++)
+            {
+                _row[line + x] = _row[line + NesLeft + 240 + Mod(x - NesLeft, 16)];
+            }
+        }
+    }
+
+    /// <summary>Moves the diamond frame out to the edges and widens the curtain behind it.</summary>
+    private void ExtendCharacterSelect()
+    {
+        var frame = _console.Ppu.BitmapData;
+
+        for (var y = 0; y < 240; y++)
+        {
+            var line = y * _width;
+            var source = y * 256;
+            var border = y < 16 || y >= 224;
+
+            for (var x = 0; x < _width; x++)
+            {
+                var nesX = x - NesLeft;
+
+                if (nesX >= 16 && nesX < 240)
+                {
+                    continue;
+                }
+
+                int from;
+
+                if (border)
+                {
+                    from = 32 + Mod(nesX, 32);
+                }
+                else if (x < 16)
+                {
+                    from = x;
+                }
+                else if (x >= _width - 16)
+                {
+                    from = 256 - (_width - x);
+                }
+                else
+                {
+                    from = nesX < 16 ? 16 : 239;
+                }
+
+                _row[line + x] = frame[source + from];
+            }
+        }
+    }
+
+    private bool _wasWide;
+
+    private void RenderLevel(int extra)
+    {
+        var ram = _console.CpuMemory;
+        var ppu = _console.Ppu;
+
+        // There is nothing to show while the screen is off between areas.
+        if (_tileQuads < 0 || !ppu.FrameHasBackground)
+        {
+            FillSides(ppu.FrameHasBackground ? (byte)0x0F : ppu.BitmapData[0]);
+            CopyFrame();
+            return;
+        }
+
+        // On the way into Subspace the game says so one picture too early.
+        var wide = WideLevel.IsWide(ram);
+        var show = wide || _wasWide;
+        _wasWide = wide;
+
+        if (!show)
+        {
+            RenderOneScreen(ram);
+            return;
+        }
+
+        // The page comes from the game (areas can start on either nametable, so
+        // that says nothing); the position in it from the frame shown.
+        var scroll = ppu.FrameScroll;
+        var shown = ((scroll & 0x1F) * 8) + ppu.FrameFineX;
+        var camera = (ram.Read(ScreenLeftHi) * 256) + ram.Read(ScreenLeftLo);
+        camera += Mod(shown - camera + 128, 256) - 128;
+
+        var levelWidth = WideLevel.LevelWidth(ram);
+        var scrollY = (((scroll >> 5) & 0x1F) * 8) + ((scroll >> 12) & 7);
+
+        NesLeft = WideLevel.LeftPart(camera, levelWidth, extra);
+        var left = camera - NesLeft;
+
+        Array.Clear(_content);
+        DrawSides((column, row) => LevelTile(column, row, levelWidth / 16), left, scrollY);
+
+        if (ppu.FrameHasSprites)
+        {
+            DrawSideSprites();
+        }
+
+        CopyFrame();
+    }
+
+    /// <summary>A vertical area, a jar or Subspace: areas one screen wide in the game.</summary>
+    private void RenderOneScreen(CpuMemory ram)
+    {
+        var scroll = _console.Ppu.FrameScroll;
+        var shownY = (((scroll >> 5) & 0x1F) * 8) + ((scroll >> 12) & 7);
+        Array.Clear(_content);
+
+        if (TallLevel.IsTall(ram))
+        {
+            // Rows are counted from the top of the area, 15 to a page.
+            var camera = (short)((ram.Read(ScreenTopHi) << 8) | ram.Read(ScreenTopLo));
+            var jar = ram.Read(InSubspaceOrJar) == 1;
+            camera += (short)(Mod(shownY - camera + 120, 240) - 120);
+            DrawSides((column, row) => TallLevel.Tile(ram, jar ? 10 : Math.Clamp(row / 15, 0, 9), Mod(row, 15), column), -NesLeft, camera, tall: true);
+        }
+        else
+        {
+            // Subspace mirrors the 16 columns that were on the screen; beside
+            // it are the ones that were beside them.
+            NesLeft = WideLevel.LeftPartInSubspace(ram, _width - 256);
+            DrawSides((column, row) => TallLevel.Tile(ram, TallLevel.JarPage, row, column), -NesLeft, shownY);
+        }
+
+        if (_console.Ppu.FrameHasSprites)
+        {
+            DrawSideSprites();
+        }
+
+        CopyFrame();
+    }
+
+    /// <summary>A tile of a horizontal area. Its first and last column go on beyond its ends.</summary>
+    private byte LevelTile(int column, int row, int columns)
+    {
+        column = Math.Clamp(column, 0, columns - 1);
+        return _console.CpuMemory.Read((ushort)(LevelMap + (column / 16 * PageSize) + (row * 16) + (column & 15)));
+    }
+
+    // Drawn before the others, which can cover it: extra sprites are at the back.
+    private void DrawExtraSprite(in ExtraSprite sprite)
+    {
+        for (var y = 0; y < 16 && sprite.Y + 1 + y < 240; y++)
+        {
+            for (var x = 0; x < 8; x++)
+            {
+                var across = NesLeft + sprite.X + x;
+                var color = across < 0 || across >= _width ? -1 : _console.Ppu.ExtraPixel(sprite, x, y, true);
+                var at = ((sprite.Y + 1 + y) * _width) + across;
+
+                if (color >= 0 && ((sprite.Flags & 0x20) == 0 || (_content[at] & Solid) == 0))
+                {
+                    _row[at] = (byte)color;
+                }
+            }
+        }
+    }
+
+    /// <summary>Draws the sprites, or the parts of them, beside the NES screen.</summary>
+    private void DrawSideSprites()
+    {
+        var ppu = _console.Ppu;
+        var oam = ppu.FrameOam;
+        var height = ppu.TallSprites ? 16 : 8;
+
+        foreach (var sprite in ppu.FrameExtra)
+        {
+            DrawExtraSprite(sprite);
+        }
+
+        for (var order = 0; order < 64; order++)
+        {
+            var i = Nescafe.Ppu.SpriteAt(order, ppu.FrameEyes);
+            var left = ppu.FrameOamX[i];
+            var top = oam[i * 4] + 1;
+
+            if ((left >= 0 && left <= 248) || top >= 240)
+            {
+                continue;
+            }
+
+            var tile = oam[(i * 4) + 1];
+            var flags = oam[(i * 4) + 2];
+            var patterns = ppu.TallSprites ? ((tile & 1) * 0x1000) + ((tile & 0xFE) * 16) : tile * 16;
+
+            for (var y = 0; y < height && top + y < 240; y++)
+            {
+                var row = (flags & 0x80) != 0 ? height - 1 - y : y;
+                var address = patterns + (row & 7) + (row >= 8 ? 16 : 0);
+                var lo = _console.Ppu.FramePattern(address);
+                var hi = _console.Ppu.FramePattern(address + 8);
+
+                for (var x = 0; x < 8; x++)
+                {
+                    var across = NesLeft + left + x;
+                    var bit = (flags & 0x40) != 0 ? x : 7 - x;
+                    var color = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+
+                    if (color == 0 || across < 0 || across >= _width)
+                    {
+                        continue;
+                    }
+
+                    // As on the NES, the first sprite in the list has the
+                    // pixel, also when it is behind the background there.
+                    var at = ((top + y) * _width) + across;
+                    var content = _content[at];
+                    _content[at] |= Taken;
+
+                    if ((content & Taken) == 0 && ((flags & 0x20) == 0 || (content & Solid) == 0))
+                    {
+                        _row[at] = _console.Ppu.FramePalette[0x10 | ((flags & 3) * 4) | color];
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Draws the background beside the NES screen from the tiles of the area.</summary>
+    private void DrawSides(Func<int, int, byte> tileAt, int left, int top, bool tall = false)
+    {
+        DrawMap(tileAt, left, 0, NesLeft, top, tall);
+        DrawMap(tileAt, left, NesLeft + 256, _width, top, tall);
+    }
+
+    private void DrawMap(Func<int, int, byte> tileAt, int left, int fromX, int toX, int top, bool tall)
+    {
+        var ram = _console.CpuMemory;
+        var patterns = _console.Ppu.BackgroundPatternTable;
+        var backdrop = _console.Ppu.FramePalette[0];
+
+        // Work through the area one 8x8 tile column at a time.
+        for (var x = fromX; x < toX;)
+        {
+            var worldX = left + x;
+            var fine = worldX & 7;
+            var count = Math.Min(8 - fine, toX - x);
+            var rightHalf = (worldX >> 3) & 1;
+
+            for (var screenY = 0; screenY < 240;)
+            {
+                var y = tall ? Math.Max(0, screenY + top) : Mod(screenY + top, 240);
+                var block = tileAt(worldX >> 4, y >> 4);
+                var palette = block >> 6;
+                var quads = ram.Read((ushort)(_tileQuads + palette)) | (ram.Read((ushort)(_tileQuads + 4 + palette)) << 8);
+                var part = (((y >> 3) & 1) * 2) + rightHalf;
+                var tile = ram.Read((ushort)(quads + ((block & 0x3F) * 4) + part));
+
+                do
+                {
+                    var address = patterns + (tile * 16) + (y & 7);
+                    var lo = _console.Ppu.FramePattern(address);
+                    var hi = _console.Ppu.FramePattern(address + 8);
+
+                    for (var i = 0; i < count; i++)
+                    {
+                        var bit = 7 - fine - i;
+                        var color = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                        var at = (screenY * _width) + x + i;
+                        _row[at] = color == 0 ? backdrop : _console.Ppu.FramePalette[(palette * 4) + color];
+                        _content[at] = color == 0 ? (byte)0 : Solid;
+                    }
+
+                    screenY++;
+                    y++;
+                }
+                while (screenY < 240 && (y & 7) != 0);
+            }
+
+            x += count;
+        }
+    }
+
+    private void EnsureSize(int width)
+    {
+        if (_width == width)
+        {
+            return;
+        }
+
+        _width = width;
+        _row = new byte[width * 240];
+        _content = new byte[width * 240];
+        _pixels = new byte[width * 240 * 4];
+        _image = Image.CreateEmpty(width, 240, false, Image.Format.Rgba8);
+        Texture = ImageTexture.CreateFromImage(_image);
+    }
+
+    /// <summary>
+    /// For testing: the whole area the game is in, without sprites, in the style
+    /// that is set. Vertical areas come with their added sides, page under page.
+    /// </summary>
+    public Image DrawWholeArea()
+    {
+        var ram = _console.CpuMemory;
+        var ppu = _console.Ppu;
+        var jar = ram.Read(InSubspaceOrJar) == 1;
+        var tall = jar || TallLevel.IsTall(ram);
+        var pages = jar ? 1 : Math.Min((int)ram.Read(0x053F), 9) + 1;
+        var width = tall ? 256 + 192 : pages * 256;
+        var whole = Image.CreateEmpty(width, tall ? pages * 240 : 240, false, Image.Format.Rgba8);
+        EnsureSize(width);
+
+        for (var page = 0; page < (tall ? pages : 1); page++)
+        {
+            var left = tall ? -96 : 0;
+
+            if (Style != null)
+            {
+                Style.HideSprites = true;
+                Style.Render(width, 0, left, page * 240, tall, (column, row) =>
+                {
+                    if (!tall)
+                    {
+                        var at = (column / 16 * PageSize) + (row * 16) + (column & 15);
+                        return new StyleRenderer.Place(ram.Read((ushort)(LevelMap + at)), at);
+                    }
+
+                    var number = Math.Clamp(row / 15, 0, pages - 1);
+                    var place = column is < 0 or > 15 ? -1 : (number * PageSize) + (row % 15 * 16) + column;
+                    return new StyleRenderer.Place(TallLevel.Tile(ram, jar ? 10 : number, row % 15, column), place);
+                });
+                Style.HideSprites = false;
+                Buffer.BlockCopy(Style.Pixels, 0, _pixels, 0, _pixels.Length);
+            }
+            else
+            {
+                DrawMap((column, row) => tall
+                    ? TallLevel.Tile(ram, jar ? 10 : Math.Min(row / 15, pages - 1), row % 15, column)
+                    : LevelTile(column, row, pages * 16), left, 0, width, page * 240, tall);
+
+                for (var i = 0; i < _row.Length; i++)
+                {
+                    Buffer.BlockCopy(_rgba, (_row[i] & 0x3F) * 4, _pixels, i * 4, 4);
+                }
+            }
+
+            _image.SetData(width, 240, false, Image.Format.Rgba8, _pixels);
+            whole.BlitRect(_image, new Rect2I(0, 0, width, 240), new Vector2I(0, page * 240));
+        }
+
+        return whole;
+    }
+
+    private static int Mod(int value, int divisor)
+    {
+        return ((value % divisor) + divisor) % divisor;
+    }
+}

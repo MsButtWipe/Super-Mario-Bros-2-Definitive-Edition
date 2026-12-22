@@ -1,0 +1,8 @@
+.godot/
+bin/
+obj/
+build/
+rom/*.nes
+rom/*.gba
+rom/*.sfc
+*.user
