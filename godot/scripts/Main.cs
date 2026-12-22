@@ -153,6 +153,11 @@ public partial class Main : Node2D
         GetTree().QuitOnGoBack = false;
         _touch.Paused += PauseByTouch;
         _touch.WentBack += _menu.GoBack;
+        _touch.Chatted += () =>
+        {
+            _menu.OpenChat(true);
+            BlockHeldButtons();
+        };
         AddChild(_touch);
 
         _originalRom = FindRom();
@@ -894,7 +899,7 @@ public partial class Main : Node2D
         }
 
 
-        _touch.Update(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, _menu.CanGoBack);
+        _touch.Update(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, _menu.CanGoBack, _online.Connected);
         ReadInput();
 
         // The title screen keeps running behind its menu; levels are paused.

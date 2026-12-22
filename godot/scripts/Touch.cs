@@ -6,13 +6,13 @@ using System.Linq;
 namespace Smb2Godot;
 
 /// <summary>
-/// On-screen buttons for phones and tablets, laid out like in Super Mario Bros.
-/// Definitive Edition. Menus are tapped directly and only get a back button.
+/// On-screen buttons for phones and tablets: the ones of Super Mario Bros.
+/// Definitive Edition (TouchControls.gd), so change both together. Menus are tapped directly and only get a back button.
 /// Run with "-- --touch" to try them on a computer.
 /// </summary>
 public partial class Touch : CanvasLayer
 {
-    private const string Pad = "pad", Jump = "A", Run = "B", Pause = "pause", Back = "back";
+    private const string Pad = "pad", Jump = "A", Run = "B", Pause = "pause", Chat = "chat", Back = "back";
     private const float PadRadius = 30;
     private const float PadDeadzone = 7;
 
@@ -36,10 +36,12 @@ public partial class Touch : CanvasLayer
     private bool _inMenu;
     private bool _hasBack;
     private bool _controller;
+    private bool _online;
     private float _left, _right;
 
     public event Action Paused;
     public event Action WentBack;
+    public event Action Chatted;
 
     public override void _Ready()
     {
@@ -54,7 +56,7 @@ public partial class Touch : CanvasLayer
     public override void _ExitTree() => ReleaseAll();
 
     /// <summary>Called every frame with what is on the screen.</summary>
-    public void Update(bool shown, bool inMenu, bool hasBack)
+    public void Update(bool shown, bool inMenu, bool hasBack, bool online)
     {
         shown &= Wanted && !_controller && (!inMenu || hasBack);
 
@@ -63,7 +65,7 @@ public partial class Touch : CanvasLayer
             ReleaseAll();
         }
 
-        (Visible, _inMenu, _hasBack) = (shown, inMenu, hasBack);
+        (Visible, _inMenu, _hasBack, _online) = (shown, inMenu, hasBack, online);
 
         // Not under the camera or the round corners
         var window = DisplayServer.WindowGetSize();
@@ -91,13 +93,14 @@ public partial class Touch : CanvasLayer
             Jump => new Vector2(area.X - _right - 26, area.Y - 52),
             Run => new Vector2(area.X - _right - 64, area.Y - 32),
             Back => new Vector2(_left + 18, 18),
+            Chat => new Vector2(area.X - _right - 42, 14),
             _ => new Vector2(area.X - _right - 16, 14),
         };
     }
 
     private static float Radius(string control) => control switch { Pad => PadRadius, Jump or Run => 18, Back => 12, _ => 9 };
 
-    private IEnumerable<string> Shown => _inMenu ? (_hasBack ? new[] { Back } : Array.Empty<string>()) : new[] { Pad, Jump, Run, Pause };
+    private IEnumerable<string> Shown => _inMenu ? (_hasBack ? new[] { Back } : Array.Empty<string>()) : _online ? new[] { Pad, Jump, Run, Pause, Chat } : new[] { Pad, Jump, Run, Pause };
 
     private string At(Vector2 point) =>
         Visible ? Shown.FirstOrDefault(c => point.DistanceTo(Center(c)) <= Radius(c) * 1.35f) : null;
@@ -152,6 +155,7 @@ public partial class Touch : CanvasLayer
             case Pad: Steer(point); break;
             case Pause: Paused?.Invoke(); break;
             case Back: WentBack?.Invoke(); break;
+            case Chat: Chatted?.Invoke(); break;
             default: Refresh(); break;
         }
     }
@@ -209,6 +213,11 @@ public partial class Touch : CanvasLayer
                 case Pause:
                     _pad.DrawRect(new Rect2(at + new Vector2(-3, -4), new Vector2(2, 8)), Line);
                     _pad.DrawRect(new Rect2(at + new Vector2(1, -4), new Vector2(2, 8)), Line);
+                    break;
+
+                case Chat:
+                    _pad.DrawRect(new Rect2(at + new Vector2(-5, -4), new Vector2(10, 6)), Line);
+                    _pad.DrawColoredPolygon(new[] { at + new Vector2(-3, 2), at + new Vector2(1, 2), at + new Vector2(-3, 5) }, Line);
                     break;
 
                 case Back:
