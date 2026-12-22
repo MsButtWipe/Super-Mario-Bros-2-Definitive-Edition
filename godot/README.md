@@ -218,7 +218,7 @@ applied in memory; the ROM is never changed.
 | Linux | `linux/SMB2-Linux.x86_64` | Allow it to run as a program first |
 | macOS | `macos/SMB2-macOS.zip` | Not signed by Apple. The first time: open it, then System Settings, Privacy & Security, Open Anyway |
 | Android | `android/SMB2-Android.apk` | Needs the Android SDK and JDK 17. Signed with `signing/android.keystore`, which is not in the repository. Keep it: a version signed with another key can't update this one |
-| iOS | `ios/SMB2-iOS.ipa` | Only a Mac can build it: run the workflow "build and try" with Apple turned on, and take it from the results. It has no signature, so it is installed with a tool such as Sideloadly or AltStore and the player's own Apple ID |
+| iOS | `ios/SMB2-iOS.ipa` | Only a Mac can build it: run the workflow "build and try" with iOS turned on, and take it from the results. It has no signature, so it is installed with a tool such as Sideloadly or AltStore and the player's own Apple ID |
 
 On a computer, the game uses `smb2.nes` next to it, or asks the player to choose
 one. On Android it asks. On an iPhone or iPad, the ROM goes into the game's

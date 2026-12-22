@@ -136,6 +136,7 @@ Only on phones and tablets, in place of Mouse.
 |---|---|---|---|
 | Buttons | Off, Without controller, Always | Without controller | `touch/show` 0-2 |
 | Show in menus | Off, On | On | `touch/menus` 0-1 |
+| Menu layout | Centre, Buttons right, Buttons left | Buttons right | `touch/menu_side` 0-2 |
 | Movement | D-pad, Stick, Floating stick | D-pad | `touch/movement` 0-2 |
 | Movement size | Tiny, Small, Normal, Large, Huge | Normal | `touch/move_size` 0-4 |
 | Button size | Tiny, Small, Normal, Large, Huge | Normal | `touch/button_size` 0-4 |
@@ -160,8 +161,11 @@ Only on phones and tablets, in place of Mouse.
 How it behaves:
 
 - The buttons show every change right away while this section is open, even with Show in menus off.
+- **Menu layout** puts the title screen's logo on one side and its entries on the other, as buttons at least 30 pixels high in the 8-bit games. Only a Back button is shown beside them. The pause menu gets big buttons too. Centre is the original look.
 - **Floating stick** appears under the thumb anywhere on its half of the screen, and follows a thumb that goes too far. In menus it stays in its place.
 - **Run: Always** and **Tap on or off** only run. B still does its other action, such as throwing.
+- iPhones and iPads have no Back button or gesture, so a way back in menus and a pause button in levels always stay on the screen there, even with Show buttons off (unless a controller is connected).
+- Buttons and menus stay clear of a notch or camera on both iOS and Android.
 - **Pause button** and **Back gesture** are only on Android. The pause button stays when Back does nothing.
 - Dragged places are kept as a distance from the normal place, so they survive another screen size.
 - Tapping menus works whatever is chosen here. A finger scrolls long lists, and only a finger that didn't move counts as a tap.

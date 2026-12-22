@@ -5,7 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       linux: { type: boolean, default: true, description: Linux and Android }
-      apple: { type: boolean, default: false, description: "macOS and iOS (uses ten times as many minutes)" }
+      mac: { type: boolean, default: false, description: "macOS (uses ten times as many minutes)" }
+      ios: { type: boolean, default: false, description: "iOS (uses ten times as many minutes)" }
 
 permissions:
   contents: read
@@ -57,7 +58,7 @@ jobs:
         with: { name: linux-results, path: results, retention-days: 1 }
 
   apple:
-    if: inputs.apple
+    if: inputs.mac || inputs.ios
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -67,11 +68,12 @@ jobs:
       - name: Get Godot
         run: bash tests/ci/get_godot.sh macos.universal
       - name: Build
-        run: bash tests/ci/build.sh macOS iOS
+        run: bash tests/ci/build.sh ${{ inputs.mac && 'macOS' || '' }} ${{ inputs.ios && 'iOS' || '' }}
       - name: Start it on the Mac
+        if: inputs.mac
         run: bash tests/ci/try_mac.sh
       - name: Make the iPhone app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.ios }}
         run: bash tests/ci/make_ipa.sh
       - uses: actions/upload-artifact@v4
         if: always()
