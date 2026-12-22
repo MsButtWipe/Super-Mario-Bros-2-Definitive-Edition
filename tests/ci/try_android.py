@@ -1,0 +1,132 @@
+"""Installs the game in a running Android emulator and uses it like a player:
+chooses a ROM (our test program), taps through menus, leaves and comes back.
+Waits for each screen instead of a fixed time, as emulators can be very slow.
+"""
+import re, subprocess, sys, time
+from pathlib import Path
+
+GAME = "com.msbuttwipe.smb2definitive"
+OUT = Path("results/android")
+OUT.mkdir(parents=True, exist_ok=True)
+failed = []
+count = 0
+
+
+def adb(*args, data=False, seconds=60):
+    try:
+        out = subprocess.run(["adb", *args], capture_output=True, timeout=seconds).stdout
+    except subprocess.TimeoutExpired:
+        out = b""
+    return out if data else out.decode(errors="replace").strip()
+
+
+def screen(name=None):
+    """The picture as (width, height, pixel function), and saved when it has a name."""
+    global count
+    if name:
+        count += 1
+        (OUT / f"{count:02}_{name}.png").write_bytes(adb("exec-out", "screencap", "-p", data=True))
+    raw = adb("exec-out", "screencap", data=True)
+    width, height = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    return width, height, lambda x, y: tuple(raw[16 + 4 * (int(y) * width + int(x)):][:3])
+
+
+def red_corner():
+    """The background of the ROM screen and of the title is red."""
+    w, h, at = screen()
+    r, g, b = at(w * 0.3, h * 0.9) if w > h else (0, 0, 0)
+    return r > 150 and g < 60 and b < 60
+
+
+def stripes():
+    """What the test program draws, behind the menu"""
+    w, h, at = screen()
+    row = {at(w * 0.25 + i * w / 400, h * 0.95) for i in range(20)} if w > h else set()
+    return any(b > 200 and r < 120 for r, g, b in row) and any(min(c) > 200 for c in row)
+
+
+def words():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    return adb("shell", "cat", "/sdcard/ui.xml")
+
+
+def find(text):
+    m = re.search(r'text="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', words())
+    return m and [int(v) for v in m.groups()]
+
+
+def wait(name, check, seconds=90):
+    end = time.time() + seconds
+    while time.time() < end:
+        if result := check():
+            print(f"ok    {name}")
+            screen(name)
+            return result
+        time.sleep(1)
+    print(f"FAILS {name}")
+    failed.append(name)
+    screen(name)
+    return None
+
+
+def tap(x, y):
+    adb("shell", "input", "tap", str(int(x)), str(int(y)))
+
+
+def tap_text(text):
+    if box := wait("see_" + re.sub(r"\W", "_", text), lambda: find(text)):
+        tap((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+
+
+def running():
+    return adb("shell", "pidof", GAME)
+
+
+def start():
+    adb("shell", "am", "start", "-n", f"{GAME}/com.godot.game.GodotAppLauncher")
+
+
+print(adb("install", "-r", "godot/build/android/SMB2-Android.apk", seconds=180))
+adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+adb("push", "/tmp/test.nes", "/sdcard/Download/test.nes")
+time.sleep(20)  # the phone itself is still busy starting
+adb("logcat", "-c")
+
+start()
+wait("rom_screen", red_corner)
+w, h, _ = screen()
+tap(w / 2, h * 0.565)
+if not wait("picker", lambda: "documentsui" in words()):
+    tap(w / 2, h * 0.565)
+if not find("test.nes"):
+    tap_text("Download")
+tap_text("test.nes")
+wait("title", stripes)
+first = running()
+
+# The menu is drawn by the game, so Android can't read its words: see the pictures
+w, h, _ = screen()
+tap(w / 2, h * 0.534)
+time.sleep(4)
+screen("tapped_settings")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+time.sleep(4)
+screen("back")
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+time.sleep(4)
+start()
+wait("came_back", stripes)
+if running() != first:
+    print("FAILS the game had to start again")
+    failed.append("kept running")
+
+adb("shell", "am", "force-stop", GAME)
+start()
+wait("remembers_the_rom", stripes)
+print(adb("shell", "top", "-b", "-n", "1", "-m", "4"))
+log = adb("logcat", "-d")
+(OUT / "logcat.txt").write_text(log, encoding="utf-8")
+print("\n".join(l[31:230] for l in log.splitlines() if re.search(r" [EF] (godot|mono)|FATAL|OpenGL API", l))[-3000:])
+print("Failed:", failed or "nothing")
+sys.exit(bool(failed))

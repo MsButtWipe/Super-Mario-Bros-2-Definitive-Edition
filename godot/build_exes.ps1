@@ -1,12 +1,13 @@
 # Builds the game into build/. Each expects the player's own ROM.
-#   ./build_exes.ps1                 Windows, Linux, macOS and Android
+#   ./build_exes.ps1                 Windows, Linux and Android
 #   ./build_exes.ps1 Windows, Linux  only these
-param([ValidateSet("Windows", "Linux", "macOS", "Android")][string[]]$For = @("Windows", "Linux", "macOS", "Android"))
+# macOS and iOS need a Mac: see the README.
+param([ValidateSet("Windows", "Linux", "Android")][string[]]$For = @("Windows", "Linux", "Android"))
 $ErrorActionPreference = "Stop"
 
 # Set GODOT to the console exe of Godot 4.6.2 .NET when it is somewhere else
 $godot = if ($env:GODOT) { $env:GODOT } else { "$HOME\Desktop\Programs\Godot\Godot_v4.6.2-stable_mono_win64_console.exe" }
-$files = @{ Windows = "build/Smb2Godot.exe"; Linux = "build/linux/SMB2-Linux.x86_64"; macOS = "build/macos/SMB2-macOS.zip"; Android = "build/android/SMB2-Android.apk" }
+$files = @{ Windows = "build/Smb2Godot.exe"; Linux = "build/linux/SMB2-Linux.x86_64"; Android = "build/android/SMB2-Android.apk" }
 
 # Godot only knows where Java is from its settings. This gives it settings of
 # its own, so that those of the editor stay as they are.

@@ -33,3 +33,4 @@ with open(f"{folder}/{name}.log", "wb") as log:
             game.send_signal(signal.SIGKILL)
 
 print(f"== {name}: {'HANGS' if hangs else f'exit {game.wait()}'} after {time.time() - start:.1f} s")
+sys.exit(hangs or game.wait() != 0)

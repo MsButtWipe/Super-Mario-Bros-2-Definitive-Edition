@@ -19,9 +19,6 @@ jobs:
   linux:
     if: inputs.linux
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: { gpu: [swangle_indirect, lavapipe, host] }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -42,10 +39,6 @@ jobs:
           # The emulator needs more room than this machine has left
           sudo rm -rf /usr/share/swift /opt/ghc /usr/local/.ghcup "$ANDROID_HOME/ndk"; df -h / | tail -1
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-      - name: A screen for the emulator to draw on
-        run: |
-          Xvfb :9 -screen 0 1280x800x24 > /dev/null 2>&1 &
-          echo "DISPLAY=:9" >> "$GITHUB_ENV"
       - name: Start it on Android
         if: ${{ !cancelled() }}
         uses: reactivecircus/android-emulator-runner@v2
@@ -58,11 +51,11 @@ jobs:
           cores: 4
           disk-size: 3000M
           emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
-          script: bash tests/ci/try_android.sh
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 tests/make_test_rom.py /tmp/test.nes && python3 -u tests/ci/try_android.py
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "linux-results-${{ matrix.gpu }}", path: results, retention-days: 1 }
+        with: { name: linux-results, path: results, retention-days: 1 }
 
   apple:
     if: inputs.mac || inputs.ios

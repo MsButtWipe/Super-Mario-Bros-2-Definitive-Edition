@@ -204,11 +204,11 @@ applied in memory; the ROM is never changed.
 
 ## Building the game
 
-`build_exes.ps1` builds the Windows, Linux, macOS and Android versions into
+`build_exes.ps1` builds the Windows, Linux and Android versions into
 `build/` (Godot .NET editor and .NET export templates required):
 
 ```powershell
-./build_exes.ps1                 # all four
+./build_exes.ps1                 # all three
 ./build_exes.ps1 Windows, Linux  # only these
 ```
 
@@ -216,7 +216,7 @@ applied in memory; the ROM is never changed.
 |---|---|---|
 | Windows | `Smb2Godot.exe` | |
 | Linux | `linux/SMB2-Linux.x86_64` | Allow it to run as a program first |
-| macOS | `macos/SMB2-macOS.zip` | Not signed by Apple. The first time: open it, then System Settings, Privacy & Security, Open Anyway |
+| macOS | `macos/SMB2-macOS.zip` | Comes from the workflow "build and try" with macOS turned on. One exported on Windows does not open: macOS can't read the signature Godot writes, so `tests/ci/sign_mac.sh` signs it with Apple's tool. There is no Apple account behind it. The first time: open it, then System Settings, Privacy & Security, Open Anyway |
 | Android | `android/SMB2-Android.apk` | Needs the Android SDK and JDK 17. Signed with `signing/android.keystore`, which is not in the repository. Keep it: a version signed with another key can't update this one |
 | iOS | `ios/SMB2-iOS.ipa` | Only a Mac can build it: run the workflow "build and try" with iOS turned on, and take it from the results. It has no signature, so it is installed with a tool such as Sideloadly or AltStore and the player's own Apple ID |
 
