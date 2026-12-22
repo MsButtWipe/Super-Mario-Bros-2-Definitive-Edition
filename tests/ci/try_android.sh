@@ -11,6 +11,7 @@ if m: a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)
 P
 ); echo "tap '$1' at $x $y"; [ -n "$x" ] && adb shell input tap $x $y; }
 adb root; sleep 3; adb wait-for-device; adb install -r godot/build/android/SMB2-Android.apk; adb logcat -c
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb push /tmp/test.nes /sdcard/Download/test.nes
 adb shell monkey -p $A -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 20; running start; shot 1_start
 SIZE=$(python3 -c "import struct;print(*struct.unpack('>II',open('$R/1_start.png','rb').read()[16:24]))"); set -- $SIZE; W=$1; H=$2; echo "screen $W x $H"
@@ -20,3 +21,4 @@ adb shell am start -n $A/com.godot.game.GodotApp > /dev/null; sleep 12; running 
 adb shell input tap $((W/2)) $((H*45/100)); sleep 3; shot 5_menu; adb shell input keyevent KEYCODE_BACK; sleep 2; shot 6_back; running back
 adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am start -n $A/com.godot.game.GodotApp > /dev/null; sleep 4; shot 7_resumed; running resumed
 adb shell top -b -n 1 -m 5 | head -12; adb logcat -d > $R/logcat.txt; grep -E "godot|FATAL|AndroidRuntime|mono" $R/logcat.txt | tail -40 | cut -c1-220
+grep -E "OpenGL API|Vulkan API|Program linking" $R/logcat.txt | cut -c32-250 | sort | uniq -c
