@@ -202,21 +202,42 @@ Put `.ips` or `.bps` patches for the USA ROM in the resource packs folder
 (Settings, Resource Packs, Open Folder) and turn them on in the list. They are
 applied in memory; the ROM is never changed.
 
-## Building a Windows executable
+## Building the game
 
-`build_exes.ps1` builds the game (Godot .NET editor and .NET export
-templates required):
+`build_exes.ps1` builds the Windows, Linux, macOS and Android versions into
+`build/` (Godot .NET editor and .NET export templates required):
 
 ```powershell
-./build_exes.ps1
+./build_exes.ps1                 # all four
+./build_exes.ps1 Windows, Linux  # only these
 ```
 
-* `build/Smb2Godot.exe` - needs the Super Mario Bros. 2 ROM. Uses `smb2.nes` next to
-  it, or asks the player to choose one. The parts of All-Stars and Advance are in it.
+| System | File | Good to know |
+|---|---|---|
+| Windows | `Smb2Godot.exe` | |
+| Linux | `linux/SMB2-Linux.x86_64` | Allow it to run as a program first |
+| macOS | `macos/SMB2-macOS.zip` | Not signed by Apple. The first time: open it, then System Settings, Privacy & Security, Open Anyway |
+| Android | `android/SMB2-Android.apk` | Needs the Android SDK and JDK 17. Signed with `signing/android.keystore`, which is not in the repository. Keep it: a version signed with another key can't update this one |
+| iOS | `ios/SMB2-iOS.ipa` | Only a Mac can build it: run the workflow "build and try" with Apple turned on, and take it from the results. It has no signature, so it is installed with a tool such as Sideloadly or AltStore and the player's own Apple ID |
 
-The preset in `export_presets.cfg` embeds the PCK and the .NET assemblies into
-a single executable (the .NET 8 runtime must be installed on the target
-machine). `build/` and the ROMs in `rom/` are gitignored.
+On a computer, the game uses `smb2.nes` next to it, or asks the player to choose
+one. On Android it asks. On an iPhone or iPad, the ROM goes into the game's
+folder in the Files app. The parts of All-Stars and Advance are in the game.
+
+`build/` and the ROMs in `rom/` are never committed.
+
+## Phones and tablets
+
+`scripts/Touch.cs` draws the buttons and hides them when a controller is used.
+Menus are tapped, and long lists dragged. The picture fills the screen. The
+Mouse section and the settings about windows are left out.
+
+## Trying it on other systems
+
+The workflow "build and try" builds the game on GitHub's machines and starts it
+on Linux, in an Android emulator and on a Mac. It never gets a ROM:
+`tests/make_test_rom.py` makes a small program that the game accepts instead.
+The results have pictures and logs.
 
 ## Updates
 
@@ -226,10 +247,14 @@ puts a `!` behind Extras when there is one. Saves and settings stay.
 
 The page is one value, `Repository` in `scripts/Updater.cs`. To make a release:
 
-1. Raise `Version` in `scripts/Updater.cs` and run `./build_exes.ps1`.
+1. Raise `Version` in `scripts/Updater.cs`, `config/version` in `project.godot`
+   and the versions in `export_presets.cfg` (Android also needs a higher
+   `version/code`), and run `./build_exes.ps1`.
 2. Make a release on GitHub with the tag `v` and that version, such as `v1.1.0`.
-3. Add `build/Smb2Godot.exe` to it under a name that ends with `Windows.exe`,
-   such as `SMB2-Windows.exe`. Never add a ROM.
+3. Add the builds to it. The game finds its file by the end of the name:
+   `Windows.exe` (so rename `Smb2Godot.exe`, such as to `SMB2-Windows.exe`),
+   `Linux.x86_64`, `macOS.zip`, `Android.apk` and `iOS.ipa`. Never add a ROM.
+   Windows and Linux install the update themselves; the others open the page.
 
 * The repository has to be public. The game can't see a private one, and says
   that there are no public versions.
@@ -262,6 +287,8 @@ range (`700-800:Right` holds the key):
 * `--loopback` - online play only on this computer.
 * `--account-server URL` - use a test server for accounts.
 * `--update-server URL` - use a pretend GitHub for updates.
+* `--touch` - show the buttons for phones.
+* `--finger F[-F2]:X,Y[,X2,Y2]` - touch the screen, maybe dragging.
 * `--map F:NAME` - save a picture of the whole area.
 * `--watch` - print where enemies appear and go, and where the players are.
 * `--resize F:WxH` - resize the window.
@@ -292,6 +319,7 @@ godot/
 │   ├── LevelRun.cs        # story, marathon and challenge runs, and their clock
 │   ├── Progress.cs        # save files
 │   ├── Accounts.cs        # Butt Wipe Accounts
+│   ├── Touch.cs           # buttons on the screen, for phones
 │   ├── Updater.cs         # looks for new versions and installs them
 │   ├── ChallengeSource.cs # where scores, Ace Coins and eggs come in
 │   ├── Comfort.cs         # gameplay and difficulty settings
