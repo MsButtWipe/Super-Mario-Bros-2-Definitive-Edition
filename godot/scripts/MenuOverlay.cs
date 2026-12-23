@@ -232,7 +232,8 @@ public partial class MenuOverlay : Node2D
         // Keep the title screen's frame and characters, and clear its middle.
         var backdrop = (Image)frame.Duplicate();
         var background = frame.GetPixel(128, 172); // between the logo and the copyright
-        backdrop.FillRect(new Rect2I(47, 45, 162, 120), background);
+        backdrop.FillRect(new Rect2I(64, 45, 128, 12), background); // not the scrolls in the corners
+        backdrop.FillRect(new Rect2I(47, 57, 162, 108), background);
         _backdrop = ImageTexture.CreateFromImage(backdrop);
 
         var logo = frame.GetRegion(new Rect2I(48, 47, 160, 116));
