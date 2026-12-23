@@ -34,6 +34,8 @@ public sealed class DevTools
     public string AccountServer { get; private set; }
     /// <summary>A server that plays GitHub, for testing the updater.</summary>
     public string UpdateServer { get; private set; }
+    /// <summary>The system the updater should think this is, for testing.</summary>
+    public string UpdateSystem { get; private set; }
     /// <summary>Room for a camera at the left and right, as on a phone.</summary>
     public Vector2? Insets { get; private set; }
     public bool NoRom { get; private set; }
@@ -56,6 +58,7 @@ public sealed class DevTools
                 case "--no-rom": NoRom = true; break;
                 case "--account-server": AccountServer = args[++i]; break;
                 case "--update-server": UpdateServer = args[++i]; break;
+                case "--update-system": UpdateSystem = args[++i]; break;
                 case "--notch": Insets = args[++i].Split(',').Select(int.Parse).ToArray() is var sides ? new Vector2(sides[0], sides[1]) : null; break;
                 case "--type": AddTyping(args[++i]); break;
                 case "--play": AddPlay(args[++i]); break;
@@ -259,7 +262,7 @@ public sealed class DevTools
         if (_shots.Contains(_frame))
         {
             Directory.CreateDirectory(_shotFolder);
-            main.GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_shotFolder, $"shot_{_frame:D5}.png"));
+            main.TouchControls.Picture().SavePng(Path.Combine(_shotFolder, $"shot_{_frame:D5}.png"));
         }
 
         if (_watch && main.Console != null)

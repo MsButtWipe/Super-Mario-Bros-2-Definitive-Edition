@@ -44,6 +44,7 @@ public partial class Online : Node
     private const int ChatLimit = 5;
 
     public const int DefaultPort = 25565; // as in the other Definitive Edition games
+    private const int PortsToTry = 4;     // over Wi-Fi
     public const int NameLength = 16;
     public const int ChatLength = 100;
 
@@ -86,7 +87,18 @@ public partial class Online : Node
     public bool AskingRouter { get; private set; }
 
     /// <summary>The code for players who are not on the same network.</summary>
-    public string InternetCode => HostCode.Make(InternetAddress, _settings.OnlinePort);
+    public string InternetCode => HostCode.Make(InternetAddress, Port);
+
+    /// <summary>The code for players on the same network.</summary>
+    public string NetworkCode => HostCode.Make(_ownAddress, Port);
+    public int Port { get; private set; }
+
+    /// <summary>Whether this room is for the people on this Wi-Fi, so that nobody needs a code.</summary>
+    public bool OverWifi { get; private set; }
+
+    /// <summary>The list of games on this Wi-Fi, while it is on the screen.</summary>
+    public WifiGames Finder { get; private set; }
+
     public bool Hosting { get; private set; }
     public IEnumerable<Other> Others => _others.Values;
     public IReadOnlyList<Line> Lines => _lines;
@@ -102,6 +114,8 @@ public partial class Online : Node
 
     private (string Address, int Port) _host;
     private int _tries;
+    private string _ownAddress = "";
+    private WifiGames _answers;
     private double _wait;
     private SceneMultiplayer _closing;
     private double _closingTime;
@@ -122,7 +136,32 @@ public partial class Online : Node
 
     // --- Connecting ----------------------------------------------------------
 
+    public override void _Ready()
+    {
+        AddChild(Finder = new WifiGames { Loopback = Loopback });
+        AddChild(_answers = new WifiGames { Loopback = Loopback });
+        Finder.Changed += () => Changed?.Invoke();
+    }
+
     public void Host()
+    {
+        if (!Host(_settings.OnlinePort, false))
+        {
+            Problem?.Invoke("port");
+        }
+    }
+
+    /// <summary>Hosts for the people on this Wi-Fi, who find the game by themselves.</summary>
+    public void HostOverWifi()
+    {
+        // Another game on this device, such as a server for something else, can be using a port already.
+        if (!Enumerable.Range(DefaultPort, PortsToTry).Any(port => Host(port, true)))
+        {
+            Problem?.Invoke("port");
+        }
+    }
+
+    private bool Host(int port, bool overWifi)
     {
         Leave();
         FinishGoodbye(true);
@@ -134,21 +173,33 @@ public partial class Online : Node
         }
 
         // One more than there is room for, to be told that the game is full
-        if (peer.CreateServer(_settings.OnlinePort, MaxOthers + 1) != Error.Ok)
+        if (peer.CreateServer(port, MaxOthers + 1) != Error.Ok)
         {
-            Problem?.Invoke("port");
-            return;
+            return false;
         }
 
         Use(peer);
         Hosting = Connected = true;
-        AskRouter();
+        (Port, OverWifi) = (port, overWifi);
+        _ownAddress = LocalAddress();
+
+        if (OverWifi)
+        {
+            _answers.StartAnswering(() => (OwnName, Port, _others.Count + 1));
+        }
+        else
+        {
+            AskRouter();
+        }
+
         Changed?.Invoke();
+        return true;
     }
 
-    public void Join(string address, int port)
+    public void Join(string address, int port, bool overWifi = false)
     {
         Leave();
+        OverWifi = overWifi;
         _host = (address, port);
         Connect();
     }
@@ -327,7 +378,8 @@ public partial class Online : Node
             _net = null;
         }
 
-        Rejoining = false;
+        Rejoining = OverWifi = false;
+        _answers?.Stop();
         Close();
     }
 

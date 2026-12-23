@@ -177,7 +177,7 @@ public partial class Main : Node2D
         _progress = new Progress(_settings.SaveSlot);
         _accounts = new Accounts(_progress, _dev.AccountServer) { CanReplace = () => _screen == GameScreen.Title && _menu.IsOpen };
         _accounts.Changed += _menu.RefreshAccount;
-        _updates = new Updater(_dev.UpdateServer);
+        _updates = new Updater(_dev.UpdateServer, _dev.UpdateSystem);
         _updates.Changed += _menu.RefreshUpdates;
 
         var font = new NesFont(LoadChr(_originalRom));

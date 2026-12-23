@@ -136,6 +136,7 @@ Only on phones and tablets, in place of Mouse.
 |---|---|---|---|
 | Buttons | Off, Without controller, Always | Without controller | `touch/show` 0-2 |
 | Show in menus | Off, On | On | `touch/menus` 0-1 |
+| Settings menu | D-pad only, Tapping too | D-pad only | `touch/settings` 0-1 |
 | Menu layout | Centre, Buttons right, Buttons left | Buttons right | `touch/menu_side` 0-2 |
 | Movement | D-pad, Stick, Floating stick | D-pad | `touch/movement` 0-2 |
 | Movement size | Tiny, Small, Normal, Large, Huge | Normal | `touch/move_size` 0-4 |
@@ -166,10 +167,11 @@ How it behaves:
 - **Run: Always** and **Tap on or off** only run. B still does its other action, such as throwing.
 - **Every menu has a Back button** in the top corner, on every touch device, even with Show buttons or Show in menus off. Only the first menu has none, because there is nothing to go back to. It goes away when a controller is connected.
 - iPhones and iPads have no Back button or gesture, so the pause button always stays on the screen in levels there, even with Show buttons off.
+- The buttons stay at the edges of the screen, also when the picture is narrower and has black bars beside it.
 - Buttons and menus stay clear of a notch or camera on both iOS and Android.
 - **Pause button** and **Back gesture** are only on Android. The pause button stays when Back does nothing.
 - Dragged places are kept as a distance from the normal place, so they survive another screen size.
-- Tapping menus works whatever is chosen here. A finger scrolls long lists, and only a finger that didn't move counts as a tap.
+- **Settings menu: D-pad only** means that fingers go through the settings with the D-pad and A, which are then always on the screen there. Every other menu can be tapped whatever is chosen here. A finger scrolls long lists, and only a finger that didn't move counts as a tap.
 - Games with other actions rename Jump and Run to their own, and leave out what doesn't fit them.
 
 ## Data

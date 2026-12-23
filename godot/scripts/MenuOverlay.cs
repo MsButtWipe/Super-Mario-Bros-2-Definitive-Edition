@@ -15,13 +15,15 @@ public partial class MenuOverlay : Node2D
 {
     public enum Page
     {
-        Title, Pause, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Host, Code, Text,
+        Title, Pause, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
         Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Updates,
     }
 
     private sealed class MenuItem
     {
+        public string Id = "";          // tells rows with the same label apart
+        public int Letters = 18;        // room for the value
         public string Label = "";
         public string Help = "";
         public Func<string> Value;
@@ -318,7 +320,8 @@ public partial class MenuOverlay : Node2D
                 _items = new List<MenuItem>
                 {
                     Item("LOCAL", OpenLocal, "PLAY ON THIS DEVICE"),
-                    Item("ONLINE", OpenOnline, "PLAY OVER THE INTERNET"),
+                    Item("WI-FI", () => OpenOnline(true), "PLAY WITH PEOPLE ON\nTHE SAME WI-FI"),
+                    Item("ONLINE", () => OpenOnline(false), "PLAY OVER THE INTERNET"),
                     Item("BACK", Back),
                 };
                 break;
@@ -348,6 +351,11 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Online: _items = OnlineItems(); break;
+
+            case Page.Wifi:
+                _items = WifiItems();
+                _selected = _settings.OnlineName == "" ? 0 : 1;
+                break;
 
             case Page.Host:
                 _items = HostItems();
@@ -404,7 +412,7 @@ public partial class MenuOverlay : Node2D
             Page.Host => "HOST GAME",
             Page.Code => "JOIN GAME",
             Page.Files when page == Page.Online => "SAVE",
-            Page.Online when page == Page.Multiplayer => "ONLINE",
+            Page.Online or Page.Wifi when page == Page.Multiplayer => _overWifi ? "WI-FI" : "ONLINE",
             Page.Local when page == Page.Multiplayer => "LOCAL",
             Page.Join => _mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" },
             Page.Credits => "CREDITS",
@@ -459,7 +467,7 @@ public partial class MenuOverlay : Node2D
             case Page.AccountCode: break; // it is shown only once
 
             case Page.Local:
-            case Page.Online:
+            case Page.Online or Page.Wifi:
                 GoTo(Page.Multiplayer);
                 break;
 
@@ -484,7 +492,7 @@ public partial class MenuOverlay : Node2D
 
     // --- Playing together ----------------------------------------------------
 
-    private void OpenOnline()
+    private void OpenOnline(bool overWifi)
     {
         if (_main.CanPlayTogether)
         {
@@ -494,7 +502,8 @@ public partial class MenuOverlay : Node2D
                 _settings.OnlineName = Online.Clean(Account.Username, Online.NameLength);
             }
 
-            GoTo(Page.Online);
+            _overWifi = overWifi;
+            GoTo(Net.Active ? Page.Online : StartPage);
         }
         else
         {
@@ -770,6 +779,7 @@ public partial class MenuOverlay : Node2D
             {
                 Choice("BUTTONS", "touch/show", "ON THE SCREEN", new[] { "OFF", "WITHOUT CONTROLLER", "ALWAYS" }),
                 Choice("SHOW IN MENUS", "touch/menus", "MENUS CAN ALSO BE TAPPED", OnOff),
+                Choice("SETTINGS MENU", "touch/settings", "HOW FINGERS USE THIS MENU", new[] { "D-PAD ONLY", "TAPPING TOO" }),
                 Choice("MENU LAYOUT", "touch/menu_side", "WHERE THE BIG BUTTONS ARE", new[] { "CENTRE", "BUTTONS RIGHT", "BUTTONS LEFT" }),
                 Choice("MOVEMENT", "touch/movement", "", new[] { "D-PAD", "STICK", "FLOATING STICK" }),
                 Choice("MOVEMENT SIZE", "touch/move_size", "", TouchSizes),
@@ -1248,7 +1258,7 @@ public partial class MenuOverlay : Node2D
     }
 
     /// <summary>Whether the last row leads to the first again. The same menus as in Super Mario Bros. Definitive Edition.</summary>
-    private bool GoesAround => _page is Page.Files or Page.Multiplayer or Page.Local or Page.Join or Page.Online or Page.Host or Page.Code
+    private bool GoesAround => _page is Page.Files or Page.Multiplayer or Page.Local or Page.Join or Page.Online or Page.Wifi or Page.Host or Page.Code
         or Page.Account or Page.AccountForm or Page.AccountCode or Page.Updates;
 
     private const int LevelColumns = 3;
@@ -1517,10 +1527,10 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 60, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Files or Page.Modes or Page.Results ? 13 : 16;
-    private int ListWidth => _page is Page.Online or Page.Host or Page.Code or Page.Account or Page.AccountForm ? 224 : _page == Page.Join ? 200 : 160;
+    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Results ? 13 : 16;
+    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code or Page.Account or Page.AccountForm ? 224 : _page == Page.Join ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -1557,6 +1567,21 @@ public partial class MenuOverlay : Node2D
         }
 
         _messageTime -= delta;
+        _fitTime = _fitRow == (_page, _selected) ? _fitTime + delta : 0;
+        _fitRow = (_page, _selected);
+
+        // Looks for games as long as the list is on the screen
+        if (Net?.Finder is { } finder && finder.Looking != (IsOpen && _page == Page.Wifi))
+        {
+            if (finder.Looking)
+            {
+                finder.Stop();
+            }
+            else
+            {
+                finder.Look();
+            }
+        }
 
         if (_rebinding && (_rebindTime -= delta) <= 0)
         {
@@ -1805,7 +1830,7 @@ public partial class MenuOverlay : Node2D
                 DrawJoinNote();
                 break;
 
-            case Page.Online or Page.Host or Page.Code:
+            case Page.Online or Page.Wifi or Page.Host or Page.Code:
                 DrawOnline();
                 break;
 
@@ -1875,8 +1900,8 @@ public partial class MenuOverlay : Node2D
 
             if (!player && _items[i].Value?.Invoke() is { } value && (value != "" || _items[i].Field))
             {
-                var room = _items[i].Field ? Math.Min(18, (ListWidth / 8) - 5 - label.Length) : 18;
-                label += ": " + (value != "" ? Shorten(value.ToUpperInvariant(), room) : "-");
+                var room = _items[i].Field ? Math.Min(18, (ListWidth / 8) - 5 - label.Length) : _items[i].Letters;
+                label += ": " + (value == "" ? "-" : HasBigButtons ? value.ToUpperInvariant() : Fit(value.ToUpperInvariant(), room, i == _selected));
             }
 
             if (HasBigButtons)
@@ -2068,6 +2093,24 @@ public partial class MenuOverlay : Node2D
         }
 
         return name.Contains("nintendo") || name.Contains("switch") || name.Contains("joy-con") ? nintendo : xbox;
+    }
+
+    private const double FitWait = 1.2, FitLetters = 6; // seconds, and letters per second
+    private (Page Page, int Row) _fitRow;
+    private double _fitTime;
+
+    /// <summary>Text that is too long moves along in the chosen row, so that all of it can be read.</summary>
+    private string Fit(string text, int length, bool chosen)
+    {
+        var hidden = text.Length - length;
+
+        if (hidden <= 0 || !chosen)
+        {
+            return Shorten(text, length);
+        }
+
+        var at = (_fitTime % ((FitWait * 2) + (hidden / FitLetters))) - FitWait;
+        return text.Substring(Math.Clamp((int)(at * FitLetters), 0, hidden), length);
     }
 
     private static string Shorten(string text, int length)

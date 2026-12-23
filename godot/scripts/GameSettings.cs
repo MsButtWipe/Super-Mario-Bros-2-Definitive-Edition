@@ -58,6 +58,7 @@ public sealed class GameSettings
         ("mouse", "confine", 0, 2),
         ("touch", "show", 1, 2),
         ("touch", "menus", 1, 1),
+        ("touch", "settings", 0, 1),
         ("touch", "menu_side", 1, 2),
         ("touch", "movement", 0, 2),
         ("touch", "move_size", 2, 4),

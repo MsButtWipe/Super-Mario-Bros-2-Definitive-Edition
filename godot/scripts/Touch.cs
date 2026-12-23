@@ -49,6 +49,10 @@ public partial class Touch : CanvasLayer
     // Which button each finger is on
     private readonly Dictionary<int, string> _fingers = new();
     private readonly Control _pad = new();
+
+    // Holds the pad while the picture is narrower than the screen, so the buttons stay at the edges of the screen
+    private readonly ScreenEdges _edges = new();
+    private Vector2 _origin;    // where the pad starts, seen from the game's picture
     private Scene _scene;
     private int _way;
     private Vector2 _stick;     // where the finger on the stick is, from its middle
@@ -83,15 +87,72 @@ public partial class Touch : CanvasLayer
         _pad.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         _pad.Draw += DrawControls;
         AddChild(_pad);
+        AddChild(_edges);
         Visible = false;
     }
 
-    public override void _ExitTree() => ReleaseAll();
+    public override void _ExitTree()
+    {
+        ReleaseAll();
+
+        if (_edges.Active)
+        {
+            _edges.Stop(GetTree().Root);
+        }
+    }
+
+    /// <summary>The buttons keep their places on the screen, however wide the game's picture is.</summary>
+    private void UpdateArea()
+    {
+        var window = GetTree().Root;
+        var bars = Wanted && _edges.Measure(window);
+
+        if (bars)
+        {
+            _edges.Fit(window);
+        }
+
+        if (bars != _edges.Active)
+        {
+            ReleaseAll();
+
+            if (bars)
+            {
+                _edges.Start(window);
+            }
+            else
+            {
+                _edges.Stop(window);
+            }
+
+            _pad.Reparent(bars ? _edges : this, false);
+            _pad.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        }
+
+        _pad.Visible = Visible;
+        _origin = bars ? _edges.Area.Position : Vector2.Zero;
+    }
+
+    /// <summary>The part of the insets that reaches into the game's picture.</summary>
+    public Vector2 PictureInsets
+    {
+        get
+        {
+            var right = _pad.Size.X + _origin.X - GetViewport().GetVisibleRect().Size.X;
+            return (Insets - new Vector2(-_origin.X, right)).Max(Vector2.Zero);
+        }
+    }
+
+    /// <summary>What is on the screen, for test pictures.</summary>
+    public Image Picture() => _edges.Active ? _edges.Picture() : GetViewport().GetTexture().GetImage();
 
     private int Option(string key) => Settings["touch/" + key];
 
     /// <summary>Whether pausing needs a button on the screen.</summary>
     private bool NeedsPause => !SystemBack || Option("back_button") == 0;
+
+    /// <summary>The settings are open, and fingers only work on the buttons.</summary>
+    private bool OnlyPad => _scene.InSettings && Option("settings") == 0;
 
     /// <summary>Called every frame with what is on the screen.</summary>
     public void Update(Scene scene, double delta)
@@ -99,7 +160,7 @@ public partial class Touch : CanvasLayer
         var controller = _controller || Input.GetConnectedJoypads().Count > 0;
         var shown = Wanted && (Editing || (scene.Shown
             && (scene.InMenu || Option("show") != 0 || NeedsPause)
-            && (Option("show") == 2 || scene.InSettings || !controller))); // nothing else on the screen works in the settings
+            && (Option("show") == 2 || (scene.InSettings && Option("settings") == 0) || !controller))); // nothing else on the screen works in the settings
 
         if (shown != Visible || scene.InMenu != _scene.InMenu || scene.InSettings != _scene.InSettings)
         {
@@ -107,6 +168,7 @@ public partial class Touch : CanvasLayer
         }
 
         (Visible, _scene) = (shown, scene);
+        UpdateArea();
         Insets = FindInsets();
 
         _idle += delta;
@@ -126,19 +188,17 @@ public partial class Touch : CanvasLayer
             return test;
         }
 
-        var window = DisplayServer.WindowGetSize();
+        var safe = DisplayServer.GetDisplaySafeArea();
 
-        if (!Phone || window.X <= 0 || _pad.Size.X <= 0)
+        if (!Phone || safe.Size.X <= 0 || _pad.Size.X <= 0)
         {
             return Vector2.Zero;
         }
 
-        var safe = DisplayServer.GetDisplaySafeArea();
-        var scale = Math.Min(window.X / _pad.Size.X, window.Y / _pad.Size.Y);
-        var border = (window.X - (_pad.Size.X * scale)) / 2; // beside a picture that doesn't fill the screen
-        return new Vector2(
-            Math.Clamp(MathF.Round((safe.Position.X - border) / scale), 0, 60),
-            Math.Clamp(MathF.Round((window.X - safe.End.X - border) / scale), 0, 60));
+        var toGame = GetViewport().GetFinalTransform().AffineInverse();
+        var left = (toGame * (Vector2)safe.Position).X - _origin.X;
+        var right = _pad.Size.X - ((toGame * (Vector2)safe.End).X - _origin.X);
+        return new Vector2(Math.Clamp(MathF.Round(left), 0, 60), Math.Clamp(MathF.Round(right), 0, 60));
     }
 
     public override void _Notification(int what)
@@ -210,8 +270,10 @@ public partial class Touch : CanvasLayer
             return 0;
         }
 
-        var covered = Shown.Where(c => c is Pause or Chat).Select(c => (At: Center(c), Radius: Radius(c)))
-            .Where(c => c.At.X < _pad.Size.X / 2 == left && c.At.Y - c.Radius < 20 && Math.Min(c.At.X, _pad.Size.X - c.At.X) < 100)
+        var width = GetViewport().GetVisibleRect().Size.X;
+        var covered = Shown.Where(c => c is Pause or Chat).Select(c => (At: Center(c) + _origin, Radius: Radius(c)))
+            .Where(c => c.At.X < width / 2 == left && c.At.Y - c.Radius < 20 && Math.Min(c.At.X, width - c.At.X) < 100
+                && c.At.X + c.Radius > 0 && c.At.X - c.Radius < width)
             .Select(c => c.At.Y + c.Radius - 6);
         return (int)covered.Append(0).Max();
     }
@@ -232,7 +294,7 @@ public partial class Touch : CanvasLayer
                 {
                     Back => _scene.HasBack,
                     Chat => _scene.Chat && !_scene.Preview,
-                    Pad or Jump => _scene.InSettings,
+                    Pad or Jump => OnlyPad || _scene.Preview || (_scene.InSettings && Option("show") != 0 && Option("menus") == 1),
                     Pause => _scene.Preview && HasPause,
                     _ => _scene.Preview,
                 });
@@ -284,10 +346,10 @@ public partial class Touch : CanvasLayer
 
         if (mouse is InputEventMouseButton { Pressed: true })
         {
-            _mouseTaken = At(mouse.Position) != null;
+            _mouseTaken = At(mouse.Position - _origin) != null;
         }
 
-        return _mouseTaken || _scene.InLevel || _scene.InSettings;
+        return _mouseTaken || _scene.InLevel || OnlyPad;
     }
 
     public override void _Input(InputEvent @event)
@@ -300,6 +362,12 @@ public partial class Touch : CanvasLayer
         if (@event is InputEventScreenTouch or InputEventScreenDrag)
         {
             _idle = 0;
+        }
+
+        // From here on, places are seen from where the pad starts.
+        if (_origin != Vector2.Zero && @event is InputEventScreenTouch or InputEventScreenDrag)
+        {
+            @event = @event.XformedBy(Transform2D.Identity, -_origin);
         }
 
         if (Editing)

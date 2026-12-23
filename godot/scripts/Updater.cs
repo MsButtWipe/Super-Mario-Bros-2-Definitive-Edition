@@ -25,7 +25,7 @@ public sealed class Updater
     public const string Version = "1.0.0";
 
     /// <summary>How the name of the file to download ends.</summary>
-    public static readonly string FileEnding = OS.GetName() switch
+    private string FileEnding => _system switch
     {
         "Windows" => "Windows.exe",
         "macOS" => "macOS.zip",
@@ -46,6 +46,7 @@ public sealed class Updater
     private static readonly System.Net.Http.HttpClient Http = MakeClient();
 
     private readonly string _server;
+    private readonly string _system;
     private readonly string _program = OS.GetExecutablePath();
     private Release _release = new("");
     private long _received;
@@ -58,12 +59,20 @@ public sealed class Updater
     public int Percent => _release.Size > 0 ? (int)Math.Min(_received * 100 / _release.Size, 100) : 0;
 
     /// <summary>Whether this copy can put the update in place itself.</summary>
-    public bool CanInstall => _release.Url != "" && OS.GetName() is "Windows" or "Linux" && !OS.HasFeature("editor");
+    public bool CanInstall => _release.Url != "" && _system is "Windows" or "Linux" && !OS.HasFeature("editor");
+
+    /// <summary>Whether this copy can download the update, and the player finishes it: Android asks, and Finder shows it.</summary>
+    public bool CanDownload => _release.Url != "" && _system is "Android" or "macOS";
+    public bool OnMac => _system == "macOS";
+
+    private static string Folder => ProjectSettings.GlobalizePath("user://update");
+    private string Kept => Path.Combine(Folder, _release.File);
 
     public event Action Changed;
 
-    public Updater(string server)
+    public Updater(string server, string system)
     {
+        _system = system ?? OS.GetName();
         _server = (server ?? GitHub).TrimEnd('/');
         _ = RemoveOld();
     }
@@ -191,13 +200,35 @@ public sealed class Updater
 
     public void OpenPage() => OS.ShellOpen(Page);
 
+    public void OpenInBrowser() => OS.ShellOpen(_release.Url != "" ? _release.Url : Page);
+
+    /// <summary>After <see cref="Install"/>: Android asks whether to update, or Finder shows the new version.</summary>
+    public bool Offer()
+    {
+        if (_system != OS.GetName())
+        {
+            return true; // only a test
+        }
+
+        if (!OnMac)
+        {
+            return OS.ShellOpen(Kept) == Error.Ok;
+        }
+
+        // Unpacked by the Mac's own tool, which keeps the signature whole
+        var unpacked = Path.Combine(Folder, "new");
+        var show = OS.Execute("/usr/bin/ditto", new[] { "-x", "-k", Kept, unpacked }) == 0
+            ? Directory.GetDirectories(unpacked, "*.app").FirstOrDefault() ?? Kept : Kept;
+        return OS.ShellShowInFileManager(show) == Error.Ok;
+    }
+
     /// <summary>
     /// Downloads the update, puts it in place and starts it. After that this
-    /// game should close. What went wrong is in <see cref="LastError"/>.
+    /// game should close, unless the player finishes it (<see cref="CanDownload"/>). What went wrong is in <see cref="LastError"/>.
     /// </summary>
     public async Task<bool> Install()
     {
-        if (Downloading || !CanInstall)
+        if (Downloading || !(CanInstall || CanDownload))
         {
             return false;
         }
@@ -206,13 +237,19 @@ public sealed class Updater
         LastError = "";
         _received = 0;
         var target = _program;
-        var file = target + NewEnding;
+        var place = CanInstall;
+        var file = place ? target + NewEnding : Kept;
 
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
             LastError = await Task.Run(() => Fetch(file));
 
-            if (LastError == "")
+            if (LastError == "" && !place)
+            {
+                LastError = Offer() ? "" : "start";
+            }
+            else if (LastError == "")
             {
                 LastError = Place(file, target);
             }
@@ -358,6 +395,18 @@ public sealed class Updater
     /// <summary>What the last update left, once the game that made it has closed.</summary>
     private async Task RemoveOld()
     {
+        try
+        {
+            if (Directory.Exists(Folder))
+            {
+                Directory.Delete(Folder, true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Another time
+        }
+
         if (OS.HasFeature("editor"))
         {
             return;

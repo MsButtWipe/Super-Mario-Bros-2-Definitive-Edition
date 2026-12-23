@@ -86,6 +86,9 @@ public static class HostCode
         return (parts[0], parts[1]) is not ((0 or 10 or 127 or >= 224, _) or (100, >= 64 and < 128) or (169, 254) or (172, >= 16 and < 32) or (192, 168));
     }
 
+    /// <summary>An address on a network at home, where every device can be asked.</summary>
+    public static bool IsLocal(string address) => IsIp(address) && !IsPublic(address) && !address.StartsWith("127.") && !address.StartsWith("169.254.");
+
     private static long Digest(string text, int bits)
     {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

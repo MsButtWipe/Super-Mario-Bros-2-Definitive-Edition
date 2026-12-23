@@ -23,13 +23,13 @@ public partial class MenuOverlay
     /// <summary>Whether the Touch settings are open, so that every change shows right away.</summary>
     public bool ShowsTouch => IsOpen && _page == Page.Settings && TabNames[_tab] == "TOUCH";
 
-    /// <summary>On a touch screen, only the D-pad and its buttons go through the settings.</summary>
+    /// <summary>The settings are long to go through by tapping, so they get a D-pad.</summary>
     public bool NeedsPad => IsOpen && _page == Page.Settings;
 
     /// <summary>Whether the entries of this page are buttons that are easy to tap.</summary>
     public bool HasBigButtons => IsOpen && (ShownPage == Page.Pause ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
 
-    private Vector2 Insets => _main.TouchControls.Insets;
+    private Vector2 Insets => _main.TouchControls.PictureInsets;
 
     private float ButtonsWidth
     {
@@ -89,7 +89,7 @@ public partial class MenuOverlay
         var lines = cut > 0 ? new[] { label[..cut].TrimEnd(), label[(cut + 1)..].TrimStart() } : new[] { label };
         var y = area.GetCenter().Y - (lines.Length * 5) + 1;
 
-        foreach (var line in lines.Select(l => Shorten(l, letters)))
+        foreach (var line in lines.Select(l => Fit(l, letters, index == _selected)))
         {
             DrawText(line, new Vector2(MathF.Round(area.GetCenter().X - (_font.TextWidth(line) / 2f)), MathF.Round(y)), color);
             y += 10;

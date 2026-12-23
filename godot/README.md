@@ -201,6 +201,10 @@ in between is needed. Over the internet the host has to forward the port (UDP) i
 router. The game only asks the router for the internet address; if it doesn't tell, the
 host can type it.
 
+**Wi-Fi**: the same, for devices on one network. The host shows up in a list on the others,
+without a code. `scripts/WifiGames.cs` asks every address of the network on UDP port 25567,
+and hosts answer.
+
 Everybody plays their own game and sees the others in the same area, with names and
 chat (`T`, also in menus); players do not touch each other. A lost connection is tried
 again five times.
@@ -241,7 +245,9 @@ The Touch section takes the place of Mouse in the settings, with the options
 from `SETTINGS_STANDARD.md`. `scripts/Touch.cs` draws the buttons and follows the
 fingers, and `scripts/MenuTouch.cs` puts the entries of a menu on one side as big
 buttons. Both work as in Super Mario Bros. Definitive Edition: the settings are used
-with the D-pad and A, and every other menu is tapped.
+with the D-pad and A unless Settings menu is set to Tapping too, and every other menu is
+tapped. `scripts/ScreenEdges.cs` keeps the buttons at the edges of the screen when the
+picture is narrower.
 
 Long lists can be dragged, and every menu but the first has a back button. The
 picture fills the screen, and the settings about windows are left out.
@@ -268,7 +274,8 @@ The page is one value, `Repository` in `scripts/Updater.cs`. To make a release:
 3. Add the builds to it. The game finds its file by the end of the name:
    `Windows.exe` (so rename `Smb2Godot.exe`, such as to `SMB2-Windows.exe`),
    `Linux.x86_64`, `macOS.zip`, `Android.apk` and `iOS.ipa`. Never add a ROM.
-   Windows and Linux install the update themselves; the others open the page.
+   Windows and Linux install the update themselves. Android downloads it and asks whether
+   to install it, macOS shows it in Finder, and iOS opens the page.
 
 * The repository has to be public. The game can't see a private one, and says
   that there are no public versions.
@@ -301,6 +308,7 @@ range (`700-800:Right` holds the key):
 * `--loopback` - online play only on this computer.
 * `--account-server URL` - use a test server for accounts.
 * `--update-server URL` - use a pretend GitHub for updates.
+* `--update-system NAME` - which system the updater thinks this is, such as `Android`.
 * `--touch` - show the buttons for phones.
 * `--notch LEFT,RIGHT` - room for a camera, as on a phone.
 * `--finger F[-F2]:X,Y[,X2,Y2]` - touch the screen, maybe dragging.
@@ -336,6 +344,8 @@ godot/
 │   ├── Progress.cs        # save files
 │   ├── Accounts.cs        # Butt Wipe Accounts
 │   ├── Touch.cs           # buttons on the screen, for phones
+│   ├── ScreenEdges.cs    # keeps them at the edges of the screen beside a narrow picture
+│   ├── WifiGames.cs      # finds games on the same Wi-Fi
 │   ├── MenuTouch.cs       # menus with big buttons, for phones
 │   ├── Updater.cs         # looks for new versions and installs them
 │   ├── ChallengeSource.cs # where scores, Ace Coins and eggs come in
