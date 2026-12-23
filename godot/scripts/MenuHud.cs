@@ -78,6 +78,11 @@ public partial class MenuOverlay
             }
         }
 
+        if (_main.Extras.Rules.TimeLeft is { } time)
+        {
+            Right($"TIME {time:000}", _main.Extras.Rules.Hurry ? WarningColor : TextColor);
+        }
+
         DrawCounters(_main.Extras, view, y);
 
         if (_settings["visuals/extra_hud"] == 1)

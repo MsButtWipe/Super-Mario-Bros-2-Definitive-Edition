@@ -1335,30 +1335,34 @@ public sealed class Party
 
         for (var i = Count - 1; i >= 0; i--)
         {
-            var character = Characters[i];
-            _ram.Write(Character, (byte)character);
-            _cpu.A = 5;
-            _cpu.Call(_code.Address("SwitchBank"));
-            _cpu.Call(_code.Address("CopyStats"));
+            Become(Characters[i]);
             _ram.Write(Palette + 2, MainColor(i));
-            _ram.Write(Graphics, (byte)(BigGraphics[character] + (_ram.Read(Size) * 4)));
-
-            // The table of these is right before the routine that copies them:
-            // low and high byte for big, then for small, each for 4 characters.
-            _cpu.A = 1;
-            _cpu.Call(_code.Address("SwitchBank"));
-            var table = _code.Address("AreaRoutine") - 16;
-            var order = new ushort[] { 0x7F00, 0x7F0E, 0x7F07, 0x7F15 };
-
-            for (var j = 0; j < 4; j++)
-            {
-                _ram.Write(order[j], _ram.Read((ushort)(table + (j * 4) + character)));
-            }
-
             Store(i);
         }
 
         _current = Leader = 0;
+    }
+
+    /// <summary>Gives the player in RAM everything another character has. The bank for the player's routines is in place afterwards.</summary>
+    public void Become(int character)
+    {
+        _ram.Write(Character, (byte)character);
+        _cpu.A = 5;
+        _cpu.Call(_code.Address("SwitchBank"));
+        _cpu.Call(_code.Address("CopyStats"));
+        _ram.Write(Graphics, (byte)(BigGraphics[character] + (_ram.Read(Size) * 4)));
+
+        // The table of these is right before the routine that copies them:
+        // low and high byte for big, then for small, each for 4 characters.
+        _cpu.A = 1;
+        _cpu.Call(_code.Address("SwitchBank"));
+        var table = _code.Address("AreaRoutine") - 16;
+        var order = new ushort[] { 0x7F00, 0x7F0E, 0x7F07, 0x7F15 };
+
+        for (var j = 0; j < 4; j++)
+        {
+            _ram.Write(order[j], _ram.Read((ushort)(table + (j * 4) + character)));
+        }
     }
 
     /// <summary>

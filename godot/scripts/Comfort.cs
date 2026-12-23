@@ -144,7 +144,15 @@ public sealed class Comfort
         Hook("WorldStart", () =>
         {
             // Two continues are left only after RETRY, which starts from the beginning.
-            if (_overAt is var (world, level) && world == ram.Read(CurrentWorld) && ram.Read(Continues) != 2 && !Fair && _settings["difficulty/continue_at"] == 1)
+            if (_overAt != null && !Fair && ram.Read(Continues) != 2 && _settings["difficulty/continue_at"] == 2)
+            {
+                ram.Write(CurrentWorld, 0);
+                ram.Write(0x062D, 0);
+                ram.Write(0x062E, 0);
+                ram.Write(0x062F, 0);
+                ram.Write(0x0630, 0);
+            }
+            else if (_overAt is var (world, level) && world == ram.Read(CurrentWorld) && ram.Read(Continues) != 2 && !Fair && _settings["difficulty/continue_at"] == 1)
             {
                 ram.Write(CurrentLevel, level);
                 ram.Write(0x04E7, level);

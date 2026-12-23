@@ -15,7 +15,7 @@ public partial class MenuOverlay : Node2D
 {
     public enum Page
     {
-        Title, Pause, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
+        Title, Pause, Character, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
         Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Updates,
     }
@@ -302,7 +302,18 @@ public partial class MenuOverlay : Node2D
                     _items.Add(Item("CHAT", () => OpenChat(true)));
                 }
 
+                if (_main.CanChangeCharacter)
+                {
+                    _items.Add(Item("CHARACTER", () => GoTo(Page.Character)));
+                }
+
                 _items.Add(Item("QUIT TO MENU", LeaveRun));
+                break;
+
+            case Page.Character:
+                _items = Enumerable.Range(0, 4).Select(place => Item(Main.CharacterAt(place), () => { _main.ChangeCharacter(place); Close(); })).ToList();
+                _items.Add(Item("BACK", Back));
+                _selected = _main.CharacterPlace;
                 break;
 
             case Page.Extras:
@@ -407,6 +418,7 @@ public partial class MenuOverlay : Node2D
         var origin = from switch
         {
             Page.Settings => "SETTINGS",
+            Page.Character => "CHARACTER",
             Page.Extras => "EXTRAS",
             Page.Multiplayer => "MULTIPLAYER",
             Page.Host => "HOST GAME",
@@ -749,10 +761,13 @@ public partial class MenuOverlay : Node2D
             "DIFFICULTY" => new List<MenuItem>
             {
                 Choice("DAMAGE", "difficulty/damage", "", new[] { "NORMAL", "NONE", "ONE HIT" }),
+                Choice("EXTRA CHECKPOINTS", "difficulty/extra_checkpoints", "HALFWAY THROUGH LONG AREAS", OnOff),
                 Choice("INFINITE LIVES", "difficulty/inf_lives", "", OnOff),
+                Choice("PERFECT EXIT LIVES", "difficulty/exit_lives", "FINISH WITH EVERY HEART", OnOff),
+                Choice("TIME LIMIT", "difficulty/time_limit", "", new[] { "OFF", "ON", "SLOW" }),
                 Choice("STARTING LIVES", "difficulty/start_lives", "FROM THE NEXT GAME", Comfort.StartingLives.Select(l => l.ToString()).ToArray()),
                 Choice("INFINITE CONTINUES", "difficulty/inf_continues", "", OnOff),
-                Choice("GAME OVER", "difficulty/continue_at", "WHERE CONTINUE STARTS", new[] { "START OF WORLD", "START OF LEVEL" }),
+                Choice("GAME OVER", "difficulty/continue_at", "WHERE CONTINUE STARTS", new[] { "START OF WORLD", "START OF LEVEL", "START OF GAME" }),
                 Choice("LEVEL DESIGN", "gameplay/layout", "FROM THE NEXT TRY ON", new[] { "CLASSIC", "ADVANCE" }),
                 Choice("MORE HEARTS", "difficulty/more_hearts", "UP TO FIVE, AND FOR COMBOS", OnOff),
             },
@@ -1539,7 +1554,7 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 60, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
     private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Results ? 13 : 16;
     private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code or Page.Account or Page.AccountForm ? 224 : _page == Page.Join ? 200 : 160;
@@ -1808,10 +1823,16 @@ public partial class MenuOverlay : Node2D
                 DrawCentered(_quitting > 0 ? "QUITTING GAME..." : "", 152, TextColor);
                 break;
 
-            case Page.Pause when HasBigButtons:
+            case Page.Pause or Page.Character when HasBigButtons:
                 var top = BigButton(0).Position.Y - 24;
                 DrawPanel(new Rect2(48, top, 160, BigButton(_items.Count - 1).End.Y + 10 - top));
-                DrawCentered("PAUSED", (int)top + 9, SelectedColor);
+                DrawCentered(_page == Page.Character ? "CHARACTER" : "PAUSED", (int)top + 9, SelectedColor);
+                DrawList();
+                break;
+
+            case Page.Character:
+                DrawPanel(new Rect2(56, 62, 144, ListY + (_items.Count * ListSpacing) - 60));
+                DrawCentered("CHARACTER", 76, SelectedColor);
                 DrawList();
                 break;
 

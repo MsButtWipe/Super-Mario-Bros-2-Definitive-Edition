@@ -72,7 +72,8 @@ public sealed class Score
         Say(points.ToString(), x, y);
     }
 
-    private void Say(string text, int x, int y)
+    /// <summary>Shows words that rise and are gone.</summary>
+    public void Say(string text, int x, int y)
     {
         _popups.Add((text, x + _game.CameraX, y + _game.CameraY, _game.Frame + 40));
     }

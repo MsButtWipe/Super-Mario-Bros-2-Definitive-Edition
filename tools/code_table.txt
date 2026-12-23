@@ -160,3 +160,6 @@ RunLimited=loc_BANK0_8E05
 # Subspace wider than the NES screen
 SubspaceMade=GenerateSubspaceArea > RTS
 SubspaceTile=DoSubspaceTileRemap
+
+# Rules and modifiers
+?PlacedAtStart=AreaTransitionPlacement_Reset

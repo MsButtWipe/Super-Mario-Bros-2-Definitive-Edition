@@ -140,6 +140,7 @@ public sealed class Smb2Code
         ("?BlockLands", 0x0570D, 0x8000, "20????B57920????4C????60"),
         ("SubspaceMade", 0x0D478, 0x8000, "6084088607A215DD????F021"),
         ("SubspaceTile", 0x0D479, 0x8000, "84088607A215DD????F021CA"),
+        ("?PlacedAtStart", 0x014DC, 0x8000, "A901859D20????4A4A4A4A85E5"),
     };
 
     private readonly Dictionary<string, (int Offset, ushort Address)> _found = new();

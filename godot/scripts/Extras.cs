@@ -53,6 +53,7 @@ public sealed class Extras
         _ = new Bets(this);
         _ = new MoreHearts(this);
         hunt.Attach(this);
+        Rules = new Rules(this, party);
 
         if (code.Complete)
         {
@@ -81,6 +82,7 @@ public sealed class Extras
     public AceCoins AceCoins { get; }
     public Robirdo Robirdo { get; }
     public YoshiHunt Hunt { get; }
+    public Rules Rules { get; }
 
     /// <summary>The number of coins bet in Bonus Chance while it is being chosen.</summary>
     public (int Bet, int Coins)? Betting { get; set; }
@@ -96,6 +98,7 @@ public sealed class Extras
     public bool InSubspace => Ram.Read(InSubspaceOrJar) == 2;
     public bool InJar => Ram.Read(InSubspaceOrJar) == 1;
     public bool Horizontal => Ram.Read(IsHorizontal) != 0;
+    public int ScreenCenter => 120;
     public int CameraX => (short)((Ram.Read(CameraHi) << 8) | Ram.Read(CameraLo));
     public int CameraY => (short)((Ram.Read(CameraYHi) << 8) | Ram.Read(CameraYLo));
 
@@ -137,9 +140,10 @@ public sealed class Extras
     }
 
     /// <summary>After every frame: finds out what happened in it.</summary>
-    public void Tick(bool playing)
+    public void Tick(bool playing, bool shown)
     {
         Frame++;
+        Rules.Tick(shown);
 
         if (!playing)
         {

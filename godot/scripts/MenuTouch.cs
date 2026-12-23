@@ -27,7 +27,7 @@ public partial class MenuOverlay
     public bool NeedsPad => IsOpen && _page == Page.Settings;
 
     /// <summary>Whether the entries of this page are buttons that are easy to tap.</summary>
-    public bool HasBigButtons => IsOpen && (ShownPage == Page.Pause ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
+    public bool HasBigButtons => IsOpen && (ShownPage is Page.Pause or Page.Character ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
 
     private Vector2 Insets => _main.TouchControls.PictureInsets;
 
@@ -42,7 +42,7 @@ public partial class MenuOverlay
 
     /// <summary>The side with the buttons, or 0 for the normal list. On a narrow picture there is no room beside the page.</summary>
     private int ButtonsAt => Touch.Wanted && ButtonsWidth >= LeastWidth
-        && ShownPage is not (Page.Pause or Page.Settings or Page.Levels or Page.Text or Page.Credits) ? _settings["touch/menu_side"] : 0;
+        && ShownPage is not (Page.Pause or Page.Character or Page.Settings or Page.Levels or Page.Text or Page.Credits) ? _settings["touch/menu_side"] : 0;
 
     /// <summary>How far the rest of the page moves aside for the buttons.</summary>
     public float PageShift
@@ -62,7 +62,7 @@ public partial class MenuOverlay
 
     private Rect2 BigButton(int index)
     {
-        if (ShownPage == Page.Pause)
+        if (ShownPage is Page.Pause or Page.Character)
         {
             var all = (_items.Count * (PauseButtonHeight + ButtonGap)) - ButtonGap;
             return new Rect2(58, 128 - (all / 2) + (index * (PauseButtonHeight + ButtonGap)), 140, PauseButtonHeight);

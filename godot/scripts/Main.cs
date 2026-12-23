@@ -780,6 +780,21 @@ public partial class Main : Node2D
 
     public string PackDirectory => ProjectSettings.GlobalizePath(PackFolder);
 
+    /// <summary>In the story, a level can go on with somebody else.</summary>
+    public bool CanChangeCharacter => _screen == GameScreen.Level && _mode == PlayMode.Alone && _run.Plan?.Kind == RunKind.Story && CanPlayTogether;
+
+    public int CharacterPlace => Array.IndexOf(CharacterOrder, _console.CpuMemory.Read(CurrentCharacter) & 3);
+
+    public void ChangeCharacter(int place)
+    {
+        if (place != CharacterPlace)
+        {
+            _extras.Rules.NextCharacter = CharacterOrder[place];
+        }
+
+        BlockHeldButtons();
+    }
+
     private void RestartLevel()
     {
         // The game's own way of starting the level over, without losing a life.
@@ -1052,7 +1067,7 @@ public partial class Main : Node2D
             _console.CpuMemory.Write(ExtraLives, 100); // shown as 99
         }
 
-        _extras.Tick(_screen == GameScreen.Level);
+        _extras.Tick(_screen == GameScreen.Level, ShowsLevel);
         var samples = _console.Apu.TakeSamples();
         _extras.Score.Mix(samples, _settings["audio/sfx"] / 10f);
         _sound.Tick();
