@@ -28,6 +28,8 @@ public partial class Main : Node2D
     private const ushort SoundEffect1 = 0x0607; // pulse 2
     private const ushort Sample = 0x0608;
     private const ushort MusicPlaying = 0x0609;
+    private const ushort StoryWait = 0x0002, StoryPlace = 0x0016; // on the title screen
+    private const byte StoryReady = 0x52;
     private const ushort SoundEffect2 = 0x060D; // pulse 1
     private const ushort SoundEffect3 = 0x060E; // noise
     private const ushort Milestone = 0x06F3;    // 0 only on the title screen
@@ -100,6 +102,7 @@ public partial class Main : Node2D
     private GameScreen _screen = GameScreen.Other;
     private byte[] _titleFrame; // the title screen, in the NES's color numbers
     private int _titleFrames;
+    private readonly Intro _intro = Intro.Open();
     private int _startFrames;
     private Vector2 _origin;
     private int _extra;
@@ -410,13 +413,13 @@ public partial class Main : Node2D
         Boot(31);
 
         // The title screen is ready when it has set up where the story goes.
-        for (var i = 0; i < 300 && _console.CpuMemory.Read(0x16) != 0x52; i++)
+        for (var i = 0; i < 300 && _console.CpuMemory.Read(StoryPlace) != StoryReady; i++)
         {
             Boot(_titleFrames + 1);
         }
 
         // It counts down to its story. Let it be there already.
-        _console.CpuMemory.Write(0x02, 7);
+        _console.CpuMemory.Write(StoryWait, 7);
         _console.CpuMemory.Write(0x10, 0x0F);
         _story = true;
         _storyEnds = false;
@@ -1042,7 +1045,18 @@ public partial class Main : Node2D
         }
 
         _renderer.Style = _styles.Renderer(_console, _settings["visuals/style"]);
-        _menu.HasFrame = _renderer.Style is { HasPictures: true } && _console.Ppu.FrameHasBackground;
+        _renderer.Intro = ShowsIntro ? _intro : null;
+        _renderer.IntroStyle = _settings["visuals/style"];
+        _menu.HasIntro = ShowsIntro;
+        _renderer.Logos = _menu.IsOpen || _story ? null : _intro;
+
+        if (_intro != null)
+        {
+            _intro.Logo = _settings["visuals/logo"];
+            _menu.SmallLogo = _intro.SmallLogo(_settings["visuals/style"], _renderer.GetColor);
+        }
+
+        _menu.HasFrame = !ShowsIntro && _renderer.Style is { HasPictures: true } && _console.Ppu.FrameHasBackground;
 
         ShowBackgrounds(_renderer, _settings["visuals/style"]);
 
@@ -1063,6 +1077,28 @@ public partial class Main : Node2D
         QueueRedraw();
         UpdateCursor(delta);
         _dev.Tick(this);
+    }
+
+    /// <summary>Whether the intro of Super Mario Advance is in the place of the title screen.</summary>
+    private bool ShowsIntro => _intro != null && _settings["visuals/title_screen"] == 1 && _screen == GameScreen.Title && !_story;
+
+    private void RunIntro()
+    {
+        if (!ShowsIntro)
+        {
+            _intro?.Wait();
+            return;
+        }
+
+        var ram = _console.CpuMemory;
+
+        // The title screen itself waits, instead of telling its story and starting over.
+        if (ram.Read(StoryPlace) == StoryReady && ram.Read(StoryWait) is > 6 and < 0x10)
+        {
+            ram.Write(StoryWait, 0x25);
+        }
+
+        _sound.PlayIntro(_intro.Tick(_menu.IsOpen));
     }
 
     /// <summary>Whether the game has turned its picture off to draw the next screen.</summary>
@@ -1106,6 +1142,7 @@ public partial class Main : Node2D
 
         UpdateScreen();
         SetChannelVolumes();
+        RunIntro();
 
         if (ShowsLevel)
         {
@@ -1227,7 +1264,7 @@ public partial class Main : Node2D
         }
 
         UpdateScreenLook();
-        var shift = _menu.AtTitle ? _menu.PageShift : 0;
+        var shift = _menu.AtTitle && !_menu.HasIntro ? _menu.PageShift : 0;
         DrawTexture(_renderer.Texture, _origin + new Vector2(shift, 0));
 
         if (shift != 0)

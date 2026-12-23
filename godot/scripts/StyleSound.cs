@@ -15,6 +15,7 @@ public sealed class StyleSound
 {
     // Queues of the NES sound program, from $0600
     private const int Music = 0, Sample = 1, Effect1 = 2, Jingle = 3, Effect2 = 4, Effect3 = 5;
+    private const byte TitleSong = 0x80, ThrowSound = 0x08, HitSound = 0x20;
     private const ushort Queues = 0x0600, JinglePlaying = 0x0606, MusicPlaying = 0x0609;
     private const ushort Character = 0x8F, CrouchTime = 0x04CA, StackKind = 0x0100;
     private const byte Paused = 0x41, StopMusic = 0x80, FullCrouch = 60;
@@ -97,7 +98,7 @@ public sealed class StyleSound
     private Nescafe.Console _console;
     private GbaSound _voices;
     private byte _jingleBefore;
-    private bool _paused, _crouched, _asked;
+    private bool _paused, _crouched, _asked, _introPlays;
     private int _musicStyle, _effectStyle;
     private int _song;
     private float[] _side = Array.Empty<float>();
@@ -267,6 +268,42 @@ public sealed class StyleSound
 
         var who = _console.CpuMemory.Read(Character) & 3;
         _voices.Play(line < 0 ? Chosen[who] : line + VoiceOf[who]);
+    }
+
+    /// <summary>What can be heard in the intro. The music and jumps are those of the game.</summary>
+    public void PlayIntro(Intro.Sound sound)
+    {
+        var ram = _console.CpuMemory;
+
+        switch (sound)
+        {
+            case Intro.Sound.Music:
+                ram.Write(Queues + Music, TitleSong);
+                break;
+
+            // The song ends before the intro does, but for that of Advance, which goes on by itself.
+            case Intro.Sound.None when _musicStyle != Styles.Advance && _introPlays && ram.Read(MusicPlaying) == 0:
+                ram.Write(Queues + Music, TitleSong);
+                break;
+
+            case Intro.Sound.Jump:
+                ram.Write(Queues + Effect2, 0x01);
+                break;
+
+            case not Intro.Sound.None when _effectStyle == Styles.Advance:
+                _gba[1]?.Play(sound switch { Intro.Sound.Skid => 223, Intro.Sound.LogoOut => 257, Intro.Sound.LogoLands => 248, Intro.Sound.Voice => 258, _ => 259 });
+                break;
+
+            case Intro.Sound.LogoOut:
+                ram.Write(Queues + Effect1, ThrowSound);
+                break;
+
+            case Intro.Sound.LogoLands:
+                ram.Write(Queues + Effect1, HitSound);
+                break;
+        }
+
+        _introPlays = ram.Read(MusicPlaying) != 0; // so that it starts by itself the first time
     }
 
     // --- Each frame ----------------------------------------------------------

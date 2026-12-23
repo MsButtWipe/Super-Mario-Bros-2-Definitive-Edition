@@ -32,6 +32,8 @@ public sealed class WideRenderer
     private const ushort CurrentLevel = 0x0531;
     private const ushort CurrentArea = 0x0532;
 
+    private const ushort StoryClears = 0x0017, StoryLine = 0x0018; // on the title screen
+
     private const int PageSize = 0xF0;
 
     private readonly Nescafe.Console _console;
@@ -132,10 +134,26 @@ public sealed class WideRenderer
         var extra = width - 256;
         NesLeft = extra / 2;
 
+        if (IntroStyle == Styles.Advance && ShowsLogo(screen))
+        {
+            Logos.DrawEnd(_pixels, width, _rgba);
+            Update();
+            return;
+        }
+
+        if (Intro != null)
+        {
+            Intro.Use(_console.Cartridge);
+            Intro.Draw(_pixels, width, IntroStyle, _rgba);
+            Update();
+            return;
+        }
+
         // The game can still count as in the level when it shows Warp or Game Over.
         if (Style != null && (Style.RenderScreen(width, NesLeft) || (screen == GameScreen.Level && RenderStyled(extra))))
         {
             Buffer.BlockCopy(Style.Pixels, 0, _pixels, 0, _pixels.Length);
+            DrawLogo(screen);
             Update();
             return;
         }
@@ -175,7 +193,19 @@ public sealed class WideRenderer
             Buffer.BlockCopy(_rgba, (_row[i] & 0x3F) * 4, _pixels, i * 4, 4);
         }
 
+        DrawLogo(screen);
         Update();
+    }
+
+    // Until the title screen tells its story
+    private bool ShowsLogo(GameScreen screen) => screen == GameScreen.Title && Logos != null && Intro == null && _console.Ppu.FrameHasBackground && _console.CpuMemory.Read(StoryLine) == 0;
+
+    private void DrawLogo(GameScreen screen)
+    {
+        if (ShowsLogo(screen))
+        {
+            Logos.DrawOnTitle(_pixels, _width, NesLeft, IntroStyle, _rgba, _console.CpuMemory.Read(StoryClears) != 0);
+        }
     }
 
     private void Update()
@@ -183,6 +213,14 @@ public sealed class WideRenderer
         _image.SetData(_width, 240, false, Image.Format.Rgba8, _pixels);
         Texture.Update(_image);
     }
+
+    /// <summary>What to show in place of the title screen, or null for the title screen itself.</summary>
+    public Intro Intro { get; set; }
+
+    /// <summary>Has the logos for the title screen, or null while it is only a frame for the menu or the story.</summary>
+    public Intro Logos { get; set; }
+
+    public int IntroStyle { get; set; }
 
     /// <summary>Draws levels with the art of a remake, or null for the NES art.</summary>
     public StyleRenderer Style

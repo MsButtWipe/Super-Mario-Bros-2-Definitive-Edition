@@ -101,6 +101,8 @@ public sealed class GameSettings
         ("visuals", "colours", 0, 3),
         ("visuals", "scanlines", 0, 2),
         ("visuals", "sprite_flicker", 0, 1),
+        ("visuals", "title_screen", 0, 1),
+        ("visuals", "logo", 0, 1),
         ("visuals", "flashes", 1, 1),
         ("visuals", "screen_shake", 1, 1),
         ("difficulty", "start_lives", 0, 4),

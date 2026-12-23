@@ -80,6 +80,7 @@ public partial class MenuOverlay : Node2D
         "NES CORE", "NESCAFE",
     };
 
+    private static readonly Rect2 IntroPanel = new(36, 34, 184, 150);
     private static readonly Color PanelColor = new(0.16f, 0.1f, 0.36f);
     private static readonly Color TextColor = new(1, 1, 1);
     private static readonly Color SelectedColor = new(1f, 216 / 255f, 100 / 255f);
@@ -178,6 +179,12 @@ public partial class MenuOverlay : Node2D
     /// <summary>Whether the visual style shows its own frame behind the title menu.</summary>
     public bool HasFrame { get; set; }
 
+    /// <summary>Whether the intro of Super Mario Advance is behind the title menu, which then needs a panel.</summary>
+    public bool HasIntro { get; set; }
+
+    /// <summary>The logo of the title menu, or null for that of the NES game.</summary>
+    public Texture2D SmallLogo { get; set; }
+
     public bool AtTitle => (_behind?.Root ?? _root) == Page.Title;
 
     /// <summary>The page that can be seen, also under the line for a chat message.</summary>
@@ -226,14 +233,16 @@ public partial class MenuOverlay : Node2D
         return $"{_page}{tab}/{item?.Label ?? "-"}={item?.Value?.Invoke()}{(_rebinding ? "(rebinding)" : "")}";
     }
 
+    /// <summary>Where the logo of the title screen is, without the scrolls in the corners of the frame.</summary>
+    public static readonly Rect2I[] TitleMiddle = { new(64, 45, 128, 12), new(47, 57, 162, 108) };
+
     /// <summary>Also when the colors change.</summary>
     public void PrepareTitleArt(Image frame)
     {
         // Keep the title screen's frame and characters, and clear its middle.
         var backdrop = (Image)frame.Duplicate();
         var background = frame.GetPixel(128, 172); // between the logo and the copyright
-        backdrop.FillRect(new Rect2I(64, 45, 128, 12), background); // not the scrolls in the corners
-        backdrop.FillRect(new Rect2I(47, 57, 162, 108), background);
+        Array.ForEach(TitleMiddle, area => backdrop.FillRect(area, background));
         _backdrop = ImageTexture.CreateFromImage(backdrop);
 
         var logo = frame.GetRegion(new Rect2I(48, 47, 160, 116));
@@ -778,6 +787,8 @@ public partial class MenuOverlay : Node2D
                 Choice("SHOW BUTTONS", "visuals/show_buttons", "WHAT YOU PRESS", OnOff),
                 Choice("COLOURS", "visuals/colours", "", new[] { "NORMAL", "VIVID", "SOFT", "GREY" }),
                 Choice("SCANLINES", "visuals/scanlines", "LIKE AN OLD TV", new[] { "OFF", "LIGHT", "STRONG" }),
+                Choice("TITLE SCREEN", "visuals/title_screen", "ADVANCE HAS A LONGER INTRO", new[] { "CLASSIC", "ADVANCE" }),
+                Choice("LOGO", "visuals/logo", "ON THE TITLE SCREEN", new[] { "MARIO BROS 2", "ADVANCE" }),
                 Choice("SPRITE FLICKER", "visuals/sprite_flicker", "AS ON THE NES", OnOff),
                 Choice("FLASHES", "visuals/flashes", "WHEN SOMETHING EXPLODES", OnOff),
                 Choice("SCREEN SHAKE", "visuals/screen_shake", "WHEN A POW HITS", OnOff),
@@ -1852,7 +1863,14 @@ public partial class MenuOverlay : Node2D
 
         if (_root == Page.Title)
         {
-            if (!HasFrame)
+            if (HasIntro)
+            {
+                if (!HasBigButtons || _page != Page.Title) // the big buttons are beside it
+                {
+                    DrawPanel(new Rect2(IntroPanel.Position + new Vector2(PageShift, 0), IntroPanel.Size));
+                }
+            }
+            else if (!HasFrame)
             {
                 DrawTexture(_backdrop, new Vector2(PageShift, 0));
             }
@@ -1867,7 +1885,15 @@ public partial class MenuOverlay : Node2D
         switch (_page)
         {
             case Page.Title:
-                DrawTexture(HasFrame ? _plainLogo : _logo, new Vector2(88, 44), HasFrame ? TextColor : Colors.White);
+                if (SmallLogo is { } logo)
+                {
+                    DrawTexture(logo, new Vector2(128 - (logo.GetWidth() / 2), 41));
+                }
+                else
+                {
+                    DrawTexture(HasFrame || HasIntro ? _plainLogo : _logo, new Vector2(88, 44), HasFrame || HasIntro ? TextColor : Colors.White);
+                }
+
                 DrawList();
                 DrawCentered(_quitting > 0 ? "QUITTING GAME..." : "", 152, TextColor);
                 break;
