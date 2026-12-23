@@ -246,16 +246,11 @@ Changing an existing project: move folders only when nobody is working in it, in
 
 # This game: Super Mario Bros 2
 
-How it stood on 2026-12-22. Check the code first, because it may have moved on.
+How it stood on 2026-12-23. Check the code first, because it may have moved on.
 
-Read from `godot/scripts/GameSettings.cs`, `MenuOverlay.cs` and the README. This game already uses the shared names, order and values almost everywhere.
+Read from `godot/scripts/GameSettings.cs`, `MenuOverlay.cs` and the README. This game uses the shared names, order, choices and defaults everywhere, and the menus and online codes work as in Super Mario Bros Definitive Edition. There is only English, so Language is left out. Like there, each controller action starts with one button, not two.
 
-Still to do:
-- Add the **Mouse** section. The current `gameplay/mouse_control` becomes Play levels (`mouse/play`); carry its value over.
-- Add **Audio when not focused** after Menu BGM.
-- Add **Back up saves** to Data, before Reset settings.
-
-Only in this game: Fast forward, under Gameplay.
+Only in this game: Fast forward and the Super Mario Advance features under Gameplay, More Hearts under Difficulty, and Music Style, SFX Style and Voices under Audio.
 
 File structure, going by the top folders only. Nothing has been moved:
 - `godot/` becomes `Source/`.

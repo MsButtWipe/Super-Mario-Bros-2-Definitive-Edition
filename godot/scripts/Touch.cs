@@ -12,8 +12,8 @@ namespace Smb2Godot;
 /// </summary>
 public partial class Touch : CanvasLayer
 {
-    /// <summary>What is on the screen. Big buttons are menu entries that need no other controls.</summary>
-    public readonly record struct Scene(bool Shown, bool InMenu, bool InLevel, bool HasBack, bool BigButtons, bool Preview, bool Online);
+    /// <summary>What is on the screen. Every menu but the settings can be tapped, and needs no other controls.</summary>
+    public readonly record struct Scene(bool Shown, bool InMenu, bool InLevel, bool HasBack, bool InSettings, bool Preview, bool Chat, bool Choosing);
 
     // These names are also in the settings file, for buttons that were moved.
     private const string Pad = "dpad", Jump = "A", Run = "B", Pause = "pause", Chat = "chat", Back = "back";
@@ -29,8 +29,6 @@ public partial class Touch : CanvasLayer
     private const int Floating = 2;                // movement
     private const int RunSwitch = 1, RunAlways = 2; // run
     private const int Solid = 1, Outline = 2;      // look
-
-    private const int MenuHalf = 116; // half of the widest menu
 
     // As bits, the way the game stores a controller
     private static readonly (int Bit, Vector2 Way)[] Ways = { (8, Vector2.Up), (4, Vector2.Down), (2, Vector2.Left), (1, Vector2.Right) };
@@ -101,9 +99,9 @@ public partial class Touch : CanvasLayer
         var controller = _controller || Input.GetConnectedJoypads().Count > 0;
         var shown = Wanted && (Editing || (scene.Shown
             && (scene.InMenu || Option("show") != 0 || NeedsPause)
-            && (Option("show") == 2 || !controller)));
+            && (Option("show") == 2 || scene.InSettings || !controller))); // nothing else on the screen works in the settings
 
-        if (shown != Visible || scene.InMenu != _scene.InMenu || scene.BigButtons != _scene.BigButtons)
+        if (shown != Visible || scene.InMenu != _scene.InMenu || scene.InSettings != _scene.InSettings)
         {
             ReleaseAll();
         }
@@ -207,7 +205,7 @@ public partial class Touch : CanvasLayer
     /// <summary>How much of a top corner the pause and chat buttons take, so that numbers can go below them.</summary>
     public int CoveredTop(bool left)
     {
-        if (!Visible || _scene.InMenu)
+        if (!Visible || (_scene.InMenu && !_scene.Chat))
         {
             return 0;
         }
@@ -217,9 +215,6 @@ public partial class Touch : CanvasLayer
             .Select(c => c.At.Y + c.Radius - 6);
         return (int)covered.Append(0).Max();
     }
-
-    /// <summary>On a narrow picture the buttons would cover the menu, which can be tapped anyway.</summary>
-    private bool Crowded => new[] { Pad, Jump, Run }.Any(c => Math.Abs(Center(c).X - (_pad.Size.X / 2)) < MenuHalf + Radius(c));
 
     private IEnumerable<string> Shown
     {
@@ -233,17 +228,17 @@ public partial class Touch : CanvasLayer
             if (_scene.InMenu)
             {
                 // Every menu but the first has a back button, whatever else is on the screen.
-                var back = _scene.HasBack ? new[] { Back } : Array.Empty<string>();
-
-                if (_scene.BigButtons || Option("show") == 0 || (!_scene.Preview && (Option("menus") == 0 || Crowded)))
+                return All.Append(Back).Where(c => c switch
                 {
-                    return back;
-                }
-
-                return new[] { Pad, Jump, Run }.Concat(_scene.Preview && HasPause ? new[] { Pause } : Array.Empty<string>()).Concat(back);
+                    Back => _scene.HasBack,
+                    Chat => _scene.Chat && !_scene.Preview,
+                    Pad or Jump => _scene.InSettings,
+                    Pause => _scene.Preview && HasPause,
+                    _ => _scene.Preview,
+                });
             }
 
-            return Option("show") == 0 ? new[] { Pause } : All.Where(c => c switch { Pause => HasPause, Chat => _scene.Online, _ => true });
+            return All.Where(c => c switch { Pause => HasPause, Chat => _scene.Chat, _ => Option("show") != 0 && !(_scene.Choosing && Option("menus") == 0) });
         }
     }
 
@@ -260,11 +255,6 @@ public partial class Touch : CanvasLayer
         var reach = Reaches[Option("reach")];
         var found = Shown.Select(c => (Control: c, Distance: point.DistanceTo(Center(c)) / Radius(c)))
             .Where(c => c.Distance <= reach).OrderBy(c => c.Distance).FirstOrDefault().Control;
-
-        if (_scene.InMenu && !Editing && found is not (null or Back) && Math.Abs(point.X - (_pad.Size.X / 2)) < MenuHalf)
-        {
-            return null; // the menu underneath
-        }
 
         if (found != null || Editing || Option("show") == 0 || !_scene.InLevel)
         {
@@ -297,7 +287,7 @@ public partial class Touch : CanvasLayer
             _mouseTaken = At(mouse.Position) != null;
         }
 
-        return _mouseTaken || _scene.InLevel;
+        return _mouseTaken || _scene.InLevel || _scene.InSettings;
     }
 
     public override void _Input(InputEvent @event)
@@ -376,7 +366,7 @@ public partial class Touch : CanvasLayer
 
             case Back: WentBack?.Invoke(); break;
             case Pause when !_scene.InMenu: Paused?.Invoke(); break;
-            case Chat when !_scene.InMenu: Chatted?.Invoke(); break;
+            case Chat: Chatted?.Invoke(); break;
             case Jump or Run when _scene.InMenu: Chosen?.Invoke(control == Jump); break;
 
             case Jump or Run:
@@ -543,7 +533,7 @@ public partial class Touch : CanvasLayer
 
             switch (control)
             {
-                case Pad when Option("movement") == 0:
+                case Pad when Option("movement") == 0 || !(_scene.InLevel || _scene.Preview || Editing): // menus only know four directions
                     foreach (var (bit, way) in Ways)
                     {
                         var side = way.Orthogonal() * 6 * size;

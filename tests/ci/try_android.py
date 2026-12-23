@@ -119,7 +119,7 @@ wait("title", stripes)
 first = running()
 
 # The menu is drawn by the game, so Android can't read its words: see the pictures
-# SETTINGS is the third big button on the right.
+# SETTINGS is the second of three big buttons on the right.
 w, h, _ = screen()
 tap(w * 0.3, h * 0.4)  # opens the menu, if it isn't yet
 time.sleep(4)

@@ -10,7 +10,7 @@ public partial class MenuOverlay
     private Updater Updates => _main.Updates;
 
     /// <summary>Points the way to what needs attention.</summary>
-    private string Mark(string label) => Updates.Available ? label + " !" : label;
+    private string Mark(string label, bool also = false) => Updates.Available || also ? label + " !" : label;
 
     private void OpenUpdates()
     {
@@ -35,11 +35,11 @@ public partial class MenuOverlay
 
         if (Updates.Available && !Updates.CanInstall)
         {
-            items.Add(Item("OPEN PAGE", Updates.OpenPage));
+            items.Add(Item("OPEN THE DOWNLOAD", Updates.OpenPage));
         }
         else if (Updates.Available)
         {
-            items.Add(Item("DOWNLOAD", Download));
+            items.Add(Item("DOWNLOAD AND INSTALL", Download));
         }
         else if (Updates.Now != Updater.State.Checking)
         {
@@ -73,25 +73,24 @@ public partial class MenuOverlay
     {
         DrawPanel(Panel);
         DrawCentered("UPDATES", 30, SelectedColor);
-        DrawCentered("THIS IS VERSION " + Updater.Version, 50, DimColor);
 
         var text = Updates.Downloading ? $"DOWNLOADING {Updates.Percent}%\n\nTHE GAME RESTARTS WHEN\nIT IS DONE."
             : Updates.Now switch
             {
-                Updater.State.Available => $"VERSION {Updates.NewVersion} IS OUT!" + (Updates.CanInstall ? "\n\nTHE GAME RESTARTS WITH IT.\nYOUR SAVES AND SETTINGS\nSTAY." : "\n\nGET IT FROM THE GAME'S\nPAGE ON GITHUB."),
-                Updater.State.Latest => "YOU HAVE THE NEWEST\nVERSION.",
-                Updater.State.None => "THERE ARE NO PUBLIC\nVERSIONS TO DOWNLOAD YET.",
-                Updater.State.Limit => "GITHUB IS BUSY.\nTRY AGAIN LATER.",
-                Updater.State.Offline => "COULDN'T REACH GITHUB.\nCHECK YOUR CONNECTION.",
-                _ => "CHECKING...",
+                Updater.State.Available => $"VERSION {Updates.NewVersion} IS OUT.\nYOU HAVE {Updater.Version}." + (Updates.CanInstall ? "\n\nTHE GAME RESTARTS WITH IT.\nYOUR SAVES AND SETTINGS\nSTAY." : "\n\nGET IT FROM THE GAME'S\nPAGE ON GITHUB."),
+                Updater.State.Latest => $"YOU HAVE THE NEWEST\nVERSION, {Updater.Version}.",
+                Updater.State.None => $"THERE ARE NO PUBLIC\nRELEASES ON GITHUB YET.\nYOU HAVE {Updater.Version}.",
+                Updater.State.Limit => "GITHUB IS GETTING TOO MANY\nREQUESTS FROM THIS NETWORK.\nTRY AGAIN IN AN HOUR.",
+                Updater.State.Offline => "GITHUB CAN'T BE REACHED\nRIGHT NOW.",
+                _ => "LOOKING FOR UPDATES...",
             };
-        DrawLines(text, 72, TextColor);
+        DrawLines(text, 60, TextColor);
 
         var error = Updates.LastError switch
         {
             "" => "",
-            "download" => "THE DOWNLOAD STOPPED.\nTRY AGAIN.",
-            "checksum" => "THE DOWNLOAD WAS DAMAGED\nAND IS NOT USED.",
+            "download" => "THE DOWNLOAD FAILED.\nTRY AGAIN.",
+            "checksum" => "THE DOWNLOAD WAS DAMAGED,\nSO IT WAS NOT USED.\nTRY AGAIN.",
             "start" => "THE NEW VERSION DID NOT\nSTART. NOTHING CHANGED.",
             _ => "THE UPDATE COULDN'T BE\nSAVED IN THE GAME'S\nFOLDER.",
         };

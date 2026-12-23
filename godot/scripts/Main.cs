@@ -197,8 +197,8 @@ public partial class Main : Node2D
         Extras.AdvanceRom = AdvanceRom.Open(_styles.Rom(Styles.Advance));
 
         _online = new Online(_settings) { Loopback = _dev.Loopback };
-        _online.Problem += text => { _menu.ShowMessage(text); _menu.RefreshOnline(); };
-        _online.Ready += _menu.RefreshOnline;
+        _online.Problem += _menu.ShowOnlineProblem;
+        _online.Changed += _menu.RefreshOnline;
         AddChild(_online);
 
         SetupAudio();
@@ -748,7 +748,8 @@ public partial class Main : Node2D
         var rom = _originalRom;
         problem = null;
 
-        foreach (var pack in _settings.ResourcePacks)
+        // The first is the strongest, so it goes on top of the others.
+        foreach (var pack in _settings.ResourcePacks.AsEnumerable().Reverse())
         {
             var file = Path.Combine(ProjectSettings.GlobalizePath(PackFolder), pack);
 
@@ -908,7 +909,7 @@ public partial class Main : Node2D
 
 
         _touch.Update(new Touch.Scene(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, !_menu.IsOpen && !_story && _screen == GameScreen.Level,
-            _menu.CanGoBack, _menu.HasBigButtons, _menu.ShowsTouch, _online.Connected), delta);
+            _menu.CanGoBack, _menu.NeedsPad, _menu.ShowsTouch, _menu.CanChat, _screen == GameScreen.CharacterSelect && _mode == PlayMode.Alone), delta);
         Touch.Player = _mode switch
         {
             PlayMode.Alone => 0,
@@ -918,7 +919,7 @@ public partial class Main : Node2D
         ReadInput();
 
         // The title screen keeps running behind its menu; levels are paused.
-        var paused = _menu.IsOpen && !_menu.Chatting && _screen != GameScreen.Title;
+        var paused = _menu.IsOpen && _screen != GameScreen.Title;
         var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]];
 
         if (_dev.Turbo)
@@ -1216,6 +1217,15 @@ public partial class Main : Node2D
             return;
         }
 
+        if (@event is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.RightStick } stick && _menu.CanChat
+            && !Array.Exists(GameSettings.Actions, a => _settings.Matches(a.Action, stick)))
+        {
+            _menu.OpenChat(true);
+            BlockHeldButtons();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (_story)
         {
             if (EndsStory(@event))
@@ -1334,7 +1344,7 @@ public partial class Main : Node2D
                 _settings.Save();
                 return true;
 
-            case Key.T when _online.Connected && !_menu.IsOpen && !Array.Exists(GameSettings.Actions, a => _settings.Matches(a.Action, key)):
+            case Key.T when _menu.CanChat && !Array.Exists(GameSettings.Actions, a => _settings.Matches(a.Action, key)):
                 _menu.OpenChat(false);
                 BlockHeldButtons();
                 return true;

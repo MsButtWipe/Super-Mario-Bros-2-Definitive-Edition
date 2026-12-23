@@ -13,7 +13,7 @@ namespace Smb2Godot;
 public sealed class GameSettings
 {
     private const string Path = "user://settings.cfg";
-    private const int Version = 2;
+    private const int Version = 3;
 
     public static readonly Vector2I[] Sizes = { new(256, 240), new(320, 240), new(426, 240), new(256, 240) };
     public static readonly int[] FrameLimits = { 0, 60, 120, 144, 240 };
@@ -22,6 +22,7 @@ public sealed class GameSettings
     private static readonly (string Section, string Key, int Default, int Max)[] Definitions =
     {
         ("video", "mode", 0, 3),
+        ("video", "hide_bars", 1, 1), // only on Android
         ("video", "size", 2, 3),
         ("video", "visuals", 0, 1),
         ("video", "scaling", 0, 1),
@@ -122,13 +123,13 @@ public sealed class GameSettings
     {
         new[] { "Z", "" }, new[] { "X", "" }, new[] { "X", "" },
         new[] { "Left", "" }, new[] { "Right", "" }, new[] { "Up", "" }, new[] { "Down", "" },
-        new[] { "Z", "" }, new[] { "X", "" }, new[] { "Escape", "Enter" },
+        new[] { "Z", "" }, new[] { "X", "" }, new[] { "Escape", "" },
     };
 
     // Controller bindings are a button number, or "axis,direction".
     private static readonly string[][] DefaultPad =
     {
-        new[] { "0", "1" }, new[] { "2", "3" }, new[] { "2", "3" },
+        new[] { "0", "" }, new[] { "2", "" }, new[] { "2", "" },
         new[] { "0,-1", "13" }, new[] { "0,1", "14" }, new[] { "1,-1", "11" }, new[] { "1,1", "12" },
         new[] { "0", "" }, new[] { "1", "" }, new[] { "6", "" },
     };
@@ -141,8 +142,8 @@ public sealed class GameSettings
 
     public int Deadzone { get; set; } = 50;
     public Vector2I WindowSize { get; private set; } = new(1278, 720);
+    /// <summary>The strongest is first, as in the other games.</summary>
     public List<string> ResourcePacks { get; } = new();
-
     /// <summary>How far the player dragged each touch button from its normal place.</summary>
     public Dictionary<string, Vector2> Moved { get; } = new();
 
@@ -386,7 +387,9 @@ public sealed class GameSettings
 
     // --- Online --------------------------------------------------------------
 
-    public string OnlineName { get; set; } = "PLAYER";
+    public string OnlineName { get; set; } = "";
+
+    /// <summary>The host's code, or an IP address.</summary>
     public string OnlineAddress { get; set; } = "";
     public int OnlinePort { get; set; } = 25565; // as in Super Mario World Definitive Edition
 
@@ -423,6 +426,11 @@ public sealed class GameSettings
     {
         if (Touch.Phone)
         {
+            if (OS.GetName() == "Android")
+            {
+                DisplayServer.WindowSetMode(this["video/hide_bars"] == 1 ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+            }
+
             return;
         }
 
@@ -549,7 +557,9 @@ public sealed class GameSettings
             return;
         }
 
-        if (config.GetValue("meta", "version", 0).AsInt32() < Version)
+        var version = config.GetValue("meta", "version", 0).AsInt32();
+
+        if (version < 2)
         {
             LoadOldFormat(config);
             Save();
@@ -578,6 +588,11 @@ public sealed class GameSettings
 
         Deadzone = Math.Clamp((int)Math.Round(config.GetValue("controller", "deadzone", 0.5).AsDouble() * 100), 0, 100);
         ResourcePacks.AddRange(config.GetValue("visuals", "resource_packs", Array.Empty<string>()).AsStringArray());
+
+        if (version < 3)
+        {
+            ResourcePacks.Reverse(); // the strongest used to be last
+        }
 
         foreach (var (control, change) in config.GetValue("touch", "moved", new Godot.Collections.Dictionary()).AsGodotDictionary())
         {

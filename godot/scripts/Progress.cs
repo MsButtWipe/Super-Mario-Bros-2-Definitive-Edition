@@ -146,13 +146,13 @@ public sealed class Progress
     {
         if (IsEmpty(slot))
         {
-            return "EMPTY";
+            return "NEW";
         }
 
         var path = Path.Combine(FolderOf(slot), "story.sav");
         var story = Parse(File.Exists(path) ? File.ReadAllText(path) : null);
         var star = story.GetValueOrDefault("cleared") > 0 ? " CLEAR" : "";
-        return (story.TryGetValue("level", out var level) ? Levels.Name(Math.Clamp(level, 0, Levels.Last)) : "NEW") + star;
+        return (story.TryGetValue("level", out var level) ? Levels.Name(Math.Clamp(level, 0, Levels.Last)) : "1-1") + star;
     }
 
     /// <summary>Deletes one kind of progress from this file, or with null all of it. The account stays signed in.</summary>

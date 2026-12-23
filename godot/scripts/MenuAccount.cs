@@ -51,7 +51,7 @@ public partial class MenuOverlay
             }
         }
 
-        return new MenuItem { Label = $"< FILE {Saves.Slot}  {Progress.Describe(Saves.Slot)} >", Adjust = Next, Activate = () => Next(1) };
+        return new MenuItem { Label = $"< FILE {Saves.Slot} - {Progress.Describe(Saves.Slot)} >", Adjust = Next, Activate = () => Next(1) };
     }
 
     private List<MenuItem> AccountItems()
@@ -134,7 +134,7 @@ public partial class MenuOverlay
 
         if (_formKind == Form.Recover)
         {
-            items.Add(Field("CODE", CodeLength));
+            items.Add(Field("RECOVERY CODE", CodeLength));
         }
 
         items.Add(Field(_formKind == Form.Recover ? "NEW PASSWORD" : "PASSWORD", PasswordLength));
@@ -144,7 +144,7 @@ public partial class MenuOverlay
             items.Add(Field("REPEAT", PasswordLength));
         }
 
-        items.Add(_formKind == Form.Delete ? Careful("DELETE", Submit) : Item(_formKind switch { Form.LogIn => "LOG IN", Form.SignUp => "CREATE", _ => "SET PASSWORD" }, Submit));
+        items.Add(_formKind == Form.Delete ? Careful("DELETE", Submit) : Item(_formKind switch { Form.LogIn => "LOG IN", Form.SignUp => "CREATE ACCOUNT", _ => "SET NEW PASSWORD" }, Submit));
         items.Add(Item("BACK", Back));
         return items;
     }
@@ -171,7 +171,7 @@ public partial class MenuOverlay
             return "repeat";
         }
 
-        return _formKind == Form.Recover && _form.GetValueOrDefault("CODE", "") == "" ? "wrong_recovery" : "";
+        return _formKind == Form.Recover && _form.GetValueOrDefault("RECOVERY CODE", "") == "" ? "wrong_recovery" : "";
     }
 
     private void Submit()
@@ -189,7 +189,7 @@ public partial class MenuOverlay
         {
             Form.LogIn => Account.LogIn(name, password),
             Form.SignUp => Account.SignUp(name, password),
-            Form.Recover => Account.Recover(name, _form["CODE"].Trim(), password),
+            Form.Recover => Account.Recover(name, _form["RECOVERY CODE"].Trim(), password),
             _ => Account.Delete(password),
         };
 
@@ -239,7 +239,7 @@ public partial class MenuOverlay
 
     private List<MenuItem> CodeItems() => new()
     {
-        Item("COPY CODE", () => { DisplayServer.ClipboardSet(Account.RecoveryCode); ShowMessage("COPIED"); }),
+        Item("COPY CODE", () => { DisplayServer.ClipboardSet(Account.RecoveryCode); ShowMessage("COPIED. PASTE IT SOMEWHERE."); }),
         Item("I HAVE SAVED IT", () => { Account.ForgetCode(); GoTo(Page.Account); }),
     };
 
@@ -252,14 +252,14 @@ public partial class MenuOverlay
         "wrong_login" => "WRONG NAME OR PASSWORD.",
         "wrong_recovery" => "WRONG NAME OR\nRECOVERY CODE.",
         "signed_out" => "YOU WERE SIGNED OUT.\nLOG IN AGAIN.",
-        "too_many_attempts" => "TOO MANY TRIES.\nWAIT A WHILE.",
+        "too_many_attempts" => "TOO MANY TRIES. WAIT A\nWHILE, THEN TRY AGAIN.",
         "bad_username" => "NAMES HAVE 3 TO 16\nLETTERS, NUMBERS, - OR _",
         "no_password" => "ENTER YOUR PASSWORD.",
         "short_password" => "PASSWORDS NEED AT\nLEAST 8 CHARACTERS.",
         "repeat" => "THE TWO PASSWORDS\nARE DIFFERENT.",
         "too_large" => "THIS FILE IS TOO BIG\nTO STORE ONLINE.",
-        "damaged_save" => "THE ONLINE SAVE IS BROKEN.\nNOTHING WAS CHANGED.",
-        _ => "SOMETHING WENT WRONG.\nTRY AGAIN LATER.",
+        "damaged_save" => "THE ONLINE SAVE COULDN'T BE\nREAD. NOTHING WAS CHANGED.",
+        _ => "SOMETHING WENT WRONG ON\nTHE SERVER. TRY AGAIN LATER.",
     };
 
     private void DrawLines(string text, int y, Color color)

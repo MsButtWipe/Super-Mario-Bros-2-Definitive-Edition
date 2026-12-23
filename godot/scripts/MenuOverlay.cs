@@ -15,7 +15,7 @@ public partial class MenuOverlay : Node2D
 {
     public enum Page
     {
-        Title, Pause, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Text,
+        Title, Pause, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Host, Code, Text,
         Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Updates,
     }
@@ -31,7 +31,11 @@ public partial class MenuOverlay : Node2D
         public Action<int> SetSlider;
         public bool Field;              // shows that it is empty
         public string Binding;          // action rebound by this row
+        public Func<(bool Left, bool Right)> Ways; // where a choice can still go
     }
+
+    /// <summary>The menu under the line for a chat message.</summary>
+    private sealed record Behind(Page Root, Page Page, List<MenuItem> Items, int Selected, int Scroll);
 
     private const int RowHeight = 12;
     private const int VisibleRows = 11;
@@ -39,6 +43,9 @@ public partial class MenuOverlay : Node2D
     private const int SliderStep = 6;
     private const double RepeatDelay = 0.4;
     private const double RepeatInterval = 0.1;
+    private const double RebindTime = 3;
+    private const double QuitTime = 2;      // how long Back is held in the first menu to leave the game
+    private const int LineLetters = 26;     // in the settings, for a name and its value
 
     private static readonly Rect2 Panel = new(12, 14, 232, 212);
     private const int HeaderY = 26;
@@ -75,6 +82,7 @@ public partial class MenuOverlay : Node2D
     private static readonly Color TextColor = new(1, 1, 1);
     private static readonly Color SelectedColor = new(1f, 216 / 255f, 100 / 255f);
     private static readonly Color DimColor = new(0.72f, 0.68f, 0.9f);
+    private static readonly Color WarningColor = new("ff8170");
     private static readonly Color ShadowColor = new(0, 0, 0, 0.55f);
 
     private NesFont _font;
@@ -94,8 +102,11 @@ public partial class MenuOverlay : Node2D
     private int _slot;
 
     private bool _rebinding;
+    private double _rebindTime;
+    private double _quitting;
     private bool _packsChanged;
     private bool _confirmReset;
+    private Behind _behind;
     private bool _dragging;
     private string _romStatus = "";
 
@@ -153,7 +164,10 @@ public partial class MenuOverlay : Node2D
     /// <summary>Whether the visual style shows its own frame behind the title menu.</summary>
     public bool HasFrame { get; set; }
 
-    public bool AtTitle => _root == Page.Title;
+    public bool AtTitle => (_behind?.Root ?? _root) == Page.Title;
+
+    /// <summary>The page that can be seen, also under the line for a chat message.</summary>
+    private Page ShownPage => _behind?.Page ?? _page;
 
     public void OpenPause(bool inLevel)
     {
@@ -174,6 +188,8 @@ public partial class MenuOverlay : Node2D
     public void Close()
     {
         IsOpen = false;
+        _behind = null;
+        _quitting = 0;
         _rebinding = false;
         _dragging = false;
     }
@@ -247,34 +263,43 @@ public partial class MenuOverlay : Node2D
         _scroll = 0;
         _selected = 0;
         _dragging = false;
+        _netError = "";
 
         switch (page)
         {
             case Page.Title:
                 _items = new List<MenuItem>
                 {
-                    Item("PLAY GAME", () => { _erasing = false; GoTo(Page.Files); }),
-                    Item("MULTIPLAYER", () => GoTo(Page.Multiplayer)),
+                    Item("PLAY GAME", () => { _erasing = _pickingSave = false; GoTo(Page.Files); }),
                     Item("SETTINGS", () => GoTo(Page.Settings)),
-                    Item(Mark("EXTRAS"), () => GoTo(Page.Extras)),
-                    Item("QUIT GAME", () => GetTree().Quit()),
+                    Item(Mark("EXTRAS", Account.Conflict), () => GoTo(Page.Extras)),
                 };
                 break;
 
             case Page.Pause:
                 _items = new List<MenuItem> { Item("RESUME", Close) };
 
-                if (_inLevel)
+                if (_inLevel && _main.Run.Plan is { Kind: RunKind.FullMarathon or RunKind.LevelMarathon } run)
+                {
+                    _items.Add(Item("RESTART RUN", () => PlayRun?.Invoke(run)));
+                }
+                else if (_inLevel)
                 {
                     _items.Add(Item("RESTART LEVEL", () => RestartLevel?.Invoke()));
                 }
 
-                if (Net.Connected)
+                _items.Add(Item("SETTINGS", () => GoTo(Page.Settings)));
+
+                if (_main.Run.Plan?.Kind == RunKind.LevelMarathon)
                 {
-                    _items.Add(Item("CHAT", () => { Close(); OpenChat(true); }));
+                    _items.Add(GhostRow());
                 }
 
-                _items.Add(Item("SETTINGS", () => GoTo(Page.Settings)));
+                if (Net.CanChat)
+                {
+                    _items.Add(Item("CHAT", () => OpenChat(true)));
+                }
+
                 _items.Add(Item("QUIT TO MENU", LeaveRun));
                 break;
 
@@ -282,8 +307,8 @@ public partial class MenuOverlay : Node2D
                 _items = new List<MenuItem>
                 {
                     Item("STORY", () => ShowStory?.Invoke()),
-                    Item("ACCOUNT", OpenAccount),
                     Item("CREDITS", () => GoTo(Page.Credits)),
+                    Item(Account.Conflict ? "ACCOUNT !" : "ACCOUNT", OpenAccount),
                     Item(Mark("UPDATES"), OpenUpdates),
                     Item("BACK", Back),
                 };
@@ -293,7 +318,7 @@ public partial class MenuOverlay : Node2D
                 _items = new List<MenuItem>
                 {
                     Item("LOCAL", OpenLocal, "PLAY ON THIS DEVICE"),
-                    Item("ONLINE", OpenOnline, "SEE OTHERS PLAY THE\nSAME LEVEL, AND CHAT"),
+                    Item("ONLINE", OpenOnline, "PLAY OVER THE INTERNET"),
                     Item("BACK", Back),
                 };
                 break;
@@ -322,8 +347,16 @@ public partial class MenuOverlay : Node2D
                 _selected = Party.MaxPlayers;
                 break;
 
-            case Page.Online:
-                _items = OnlineItems();
+            case Page.Online: _items = OnlineItems(); break;
+
+            case Page.Host:
+                _items = HostItems();
+                _selected = 1;
+                break;
+
+            case Page.Code:
+                _items = CodeEntryItems();
+                _selected = _settings.OnlineAddress == "" ? 0 : 1;
                 break;
 
             case Page.Files:
@@ -332,7 +365,11 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Modes: _items = ModeItems(); break;
-            case Page.StoryMode: _items = StoryItems(); break;
+            case Page.StoryMode:
+                _items = StoryItems();
+                _selected = 1; // the story that was begun
+                break;
+
             case Page.Challenges: _items = ChallengeItems(); break;
             case Page.Marathon: _items = MarathonItems(); break;
             case Page.RunType: _items = RunTypeItems(); break;
@@ -363,7 +400,10 @@ public partial class MenuOverlay : Node2D
         {
             Page.Settings => "SETTINGS",
             Page.Extras => "EXTRAS",
-            Page.Multiplayer when page == Page.Title => "MULTIPLAYER",
+            Page.Multiplayer => "MULTIPLAYER",
+            Page.Host => "HOST GAME",
+            Page.Code => "JOIN GAME",
+            Page.Files when page == Page.Online => "SAVE",
             Page.Online when page == Page.Multiplayer => "ONLINE",
             Page.Local when page == Page.Multiplayer => "LOCAL",
             Page.Join => _mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" },
@@ -389,6 +429,9 @@ public partial class MenuOverlay : Node2D
         switch (_page)
         {
             case Page.Title:
+                _quitting = Touch.Phone ? 0 : QuitTime; // if it is held
+                break;
+
             case Page.Pause:
                 Close();
                 break;
@@ -404,7 +447,10 @@ public partial class MenuOverlay : Node2D
                 GoTo(Page.Files);
                 break;
 
+            case Page.Files when _pickingSave: GoTo(Page.Online); break;
             case Page.Modes: GoTo(Page.Files); break;
+            case Page.Multiplayer: GoTo(Page.Modes); break;
+            case Page.Host or Page.Code: GoTo(Page.Online); break;
             case Page.StoryMode or Page.Challenges or Page.Marathon: GoTo(Page.Modes); break;
             case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Challenges); break;
             case Page.RunType: GoTo(_runLevel == null ? Page.Marathon : Page.Levels); break;
@@ -442,6 +488,12 @@ public partial class MenuOverlay : Node2D
     {
         if (_main.CanPlayTogether)
         {
+            // At first, the name of the account
+            if (_settings.OnlineName is "" or "PLAYER" && Account.SignedIn)
+            {
+                _settings.OnlineName = Online.Clean(Account.Username, Online.NameLength);
+            }
+
             GoTo(Page.Online);
         }
         else
@@ -454,7 +506,7 @@ public partial class MenuOverlay : Node2D
     {
         if (Net.Active)
         {
-            ShowMessage("DISCONNECT FIRST");
+            ShowMessage("LEAVE THE ONLINE GAME FIRST");
         }
         else if (_main.CanPlayTogether)
         {
@@ -475,7 +527,7 @@ public partial class MenuOverlay : Node2D
 
     private string JoinText(int player)
     {
-        return $"{player + 1} " + (player < _joined.Count ? GameSettings.DeviceName(_joined[player]) : player == _joined.Count ? (Touch.Phone && _joined.Count == 0 ? "TAP HERE" : "PRESS JUMP") : "-");
+        return $"PLAYER {player + 1}: " + (player < _joined.Count ? GameSettings.DeviceName(_joined[player]) : Touch.Phone && _joined.Count == 0 ? "TAP HERE" : "PRESS JUMP");
     }
 
     private void Join(string device)
@@ -508,6 +560,54 @@ public partial class MenuOverlay : Node2D
         }
 
         PlayTogether?.Invoke(_mode, _joined.ToArray());
+    }
+
+    private void DrawJoinNote()
+    {
+        var note = Touch.Phone || _joined.Contains(GameSettings.SecondKeyboard) ? ""
+            : $"SECOND PLAYER ON THIS KEYBOARD: PRESS {OS.GetKeycodeString(_settings.SecondJumpKey).ToUpperInvariant()}.";
+
+        if (_mode == PlayMode.Turns)
+        {
+            note += " PRESS JUMP TWICE TO SHARE CONTROLS.";
+        }
+
+        DrawNote(note.Trim(), 146, DimColor);
+    }
+
+    /// <summary>A longer text, in lines of whole words.</summary>
+    private void DrawNote(string text, int y, Color color, int letters = 27)
+    {
+        foreach (var line in text.Split('\n').SelectMany(part => Wrapped(part, letters)))
+        {
+            DrawCentered(line, y, color);
+            y += 10;
+        }
+    }
+
+    private static List<string> Wrapped(string text, int letters)
+    {
+        var lines = new List<string> { "" };
+
+        foreach (var word in text.Split(' '))
+        {
+            var rest = word;
+
+            if (lines[^1] != "" && lines[^1].Length + 1 + rest.Length > letters)
+            {
+                lines.Add("");
+            }
+
+            for (; rest.Length > letters; rest = rest[letters..])
+            {
+                lines[^1] = rest[..letters];
+                lines.Add("");
+            }
+
+            lines[^1] += (lines[^1] == "" ? "" : " ") + rest;
+        }
+
+        return lines;
     }
 
     /// <summary>On the join page every device's jump button adds a player.</summary>
@@ -561,8 +661,13 @@ public partial class MenuOverlay : Node2D
         if (Touch.Phone)
         {
             // These are about windows and folders.
-            _items.RemoveAll(i => i.Label is "MODE" or "WHEN NOT FOCUSED" or "PAUSE UNFOCUSED" or "OPEN DATA FOLDER"
+            _items.RemoveAll(i => i.Label is "MODE" or "AUDIO WHEN NOT FOCUSED" or "PAUSE UNFOCUSED" or "OPEN DATA FOLDER"
                 || (i.Label == "OPEN FOLDER" && TabNames[_tab] == "RESOURCE PACKS"));
+        }
+
+        if (OS.GetName() != "Android")
+        {
+            _items.RemoveAll(i => i.Label == "HIDE PHONE BARS");
         }
 
         if (!Touch.SystemBack)
@@ -579,6 +684,7 @@ public partial class MenuOverlay : Node2D
             "VIDEO" => new List<MenuItem>
             {
                 Choice("MODE", "video/mode", "HOW THE WINDOW IS SHOWN", new[] { "WINDOWED", "MAXIMIZED", "BORDERLESS", "FULLSCREEN" }, _settings.ApplyWindow),
+                Choice("HIDE PHONE BARS", "video/hide_bars", "SWIPE FROM THE EDGE FOR THEM", OnOff, _settings.ApplyWindow),
                 Choice("SIZE", "video/size", "SHAPE OF THE PICTURE", new[] { "NES", "SPECIAL", "16:9", "UNLOCKED" }),
                 Choice("RENDERING", "video/visuals", "SHARP OR SMOOTH PIXELS", new[] { "PIXELATED", "SMOOTH" }),
                 Choice("SCALING", "video/scaling", "EVEN PIXELS OR FILL WINDOW", new[] { "INTEGER", "FRACTIONAL" }),
@@ -591,18 +697,18 @@ public partial class MenuOverlay : Node2D
                 Slider("MASTER", "audio/master"),
                 Slider("MUSIC", "audio/music"),
                 Slider("SFX", "audio/sfx"),
+                Choice("EXTRA SFX", "audio/extra_sfx", "SOUNDS IN THE MENUS", OnOff),
+                Choice("MENU BGM", "audio/menu_bgm", "MUSIC IN THE TITLE MENU", OnOff),
+                Choice("AUDIO WHEN NOT FOCUSED", "audio/when_not_focused", "SOUND BEHIND OTHER WINDOWS", OnOff),
                 StyleChoice("MUSIC STYLE", "audio/music_style", "WHICH VERSION THE MUSIC IS FROM"),
                 StyleChoice("SFX STYLE", "audio/sfx_style", "WHICH VERSION SOUNDS ARE FROM"),
                 Choice("VOICES", "audio/voices", "THE CHARACTERS TALK", OnOff),
-                Choice("EXTRA SFX", "audio/extra_sfx", "SOUNDS IN THE MENUS", OnOff),
-                Choice("MENU BGM", "audio/menu_bgm", "MUSIC IN THE TITLE MENU", OnOff),
-                Choice("WHEN NOT FOCUSED", "audio/when_not_focused", "SOUND BEHIND OTHER WINDOWS", OnOff),
             },
             "VISUALS" => new List<MenuItem>
             {
                 Choice("TEXT SHADOWS", "visuals/text_shadows", "", OnOff),
-                StyleChoice("GAME STYLE", "visuals/style", "WHICH VERSION IT LOOKS LIKE"),
                 Choice("VISIBLE TIMERS", "visuals/visible_timers", "HOW LONG STARS LAST", OnOff),
+                StyleChoice("GAME STYLE", "visuals/style", "WHICH VERSION IT LOOKS LIKE"),
                 Choice("LEVEL TIMER", "visuals/level_timer", "YOUR TIME IN THIS LEVEL", OnOff),
                 Choice("EXTRA HUD", "visuals/extra_hud", "LIVES, COINS AND CHERRIES", OnOff),
                 Choice("SHOW BUTTONS", "visuals/show_buttons", "WHAT YOU PRESS", OnOff),
@@ -615,6 +721,7 @@ public partial class MenuOverlay : Node2D
             "RESOURCE PACKS" => PackItems(),
             "GAMEPLAY" => new List<MenuItem>
             {
+                Choice("PHYSICS STYLE", "gameplay/physics", "HOW EVERYONE RUNS AND THROWS", Styles.Names),
                 Choice("FAST FORWARD", "gameplay/fast_forward", "", new[] { "OFF", "2X", "4X" }),
                 Choice("FAST LOADING", "gameplay/fast_loading", "SKIPS BLACK SCREENS", OnOff),
                 Choice("SLOWDOWN", "gameplay/slowdown", "WITH MANY ENEMIES, AS ON NES", OnOff),
@@ -622,10 +729,8 @@ public partial class MenuOverlay : Node2D
                 Choice("SKIP BONUS CHANCE", "gameplay/skip_bonus", "NO SLOTS AFTER LEVELS", OnOff),
                 Choice("AUTO RUN", "gameplay/auto_run", "RUN WITHOUT HOLDING RUN", OnOff),
                 Choice("PAUSE UNFOCUSED", "gameplay/pause_unfocused", "WHEN YOU SWITCH WINDOWS", OnOff),
-                Choice("PHYSICS", "gameplay/physics", "HOW EVERYONE RUNS AND THROWS", Styles.Names),
                 Choice("SCORE", "gameplay/score", "POINTS AND COMBOS", OnOff),
                 Choice("ACE COINS", "gameplay/ace_coins", "FIVE RED COINS IN EACH LEVEL", OnOff),
-                Choice("LAYOUT", "gameplay/layout", "LEVELS, FROM THE NEXT TRY ON", new[] { "CLASSIC", "ADVANCE" }),
                 Choice("ROBIRDO", "gameplay/robirdo", "THE BOSS OF 3-3 IN ADVANCE", OnOff),
                 Choice("BIGGER BETS", "gameplay/multi_bet", "MORE COINS IN BONUS CHANCE", OnOff),
                 Choice("DROP OFF VINES", "gameplay/vine_drop", "LET GO WITH JUMP", OnOff),
@@ -634,11 +739,12 @@ public partial class MenuOverlay : Node2D
             },
             "DIFFICULTY" => new List<MenuItem>
             {
+                Choice("DAMAGE", "difficulty/damage", "", new[] { "NORMAL", "NONE", "ONE HIT" }),
                 Choice("INFINITE LIVES", "difficulty/inf_lives", "", OnOff),
                 Choice("STARTING LIVES", "difficulty/start_lives", "FROM THE NEXT GAME", Comfort.StartingLives.Select(l => l.ToString()).ToArray()),
-                Choice("INF. CONTINUES", "difficulty/inf_continues", "", OnOff),
-                Choice("CONTINUE AT", "difficulty/continue_at", "AFTER A GAME OVER", new[] { "WORLD", "LEVEL" }),
-                Choice("DAMAGE", "difficulty/damage", "", new[] { "NORMAL", "NONE", "ONE HIT" }),
+                Choice("INFINITE CONTINUES", "difficulty/inf_continues", "", OnOff),
+                Choice("GAME OVER", "difficulty/continue_at", "WHERE CONTINUE STARTS", new[] { "START OF WORLD", "START OF LEVEL" }),
+                Choice("LEVEL DESIGN", "gameplay/layout", "FROM THE NEXT TRY ON", new[] { "CLASSIC", "ADVANCE" }),
                 Choice("MORE HEARTS", "difficulty/more_hearts", "UP TO FIVE, AND FOR COMBOS", OnOff),
             },
             "KEYBOARD" => BindingItems(),
@@ -671,7 +777,7 @@ public partial class MenuOverlay : Node2D
                 Choice("LAYOUT", "touch/side", "WHICH HAND PRESSES A AND B", new[] { "RIGHT-HANDED", "LEFT-HANDED" }),
                 Choice("SWAP A AND B", "touch/swap", "", OnOff),
                 Choice("RUN", "touch/run", "B STILL THROWS", new[] { "HOLD", "TAP ON OR OFF", "ALWAYS" }),
-                Choice("JUMP BY TAPPING", "touch/jump_area", "OR HALF OF THE SCREEN", new[] { "THE BUTTON", "HALF" }),
+                Choice("JUMP BY TAPPING", "touch/jump_area", "OR HALF OF THE SCREEN", new[] { "THE BUTTON", "HALF THE SCREEN" }),
                 Choice("SLIDE A TO B", "touch/slide", "WITHOUT LIFTING YOUR THUMB", OnOff),
                 Choice("DIAGONALS", "touch/diagonals", "TWO DIRECTIONS AT ONCE", new[] { "OFF", "NORMAL", "EASY" }),
                 Choice("DEAD ZONE", "touch/dead_zone", "MIDDLE THAT DOES NOTHING", new[] { "SMALL", "NORMAL", "LARGE" }),
@@ -688,13 +794,13 @@ public partial class MenuOverlay : Node2D
             },
             _ => new List<MenuItem>
             {
-                new() { Label = "ROM REVERIFY", Value = () => _romStatus, Activate = VerifyRom, Help = "CHECK THE GAME FILE" },
-                new() { Label = "RESET SETTINGS", Value = () => _confirmReset ? "SURE?" : "", Activate = ResetSettings, Help = "BACK TO THE DEFAULTS" },
-                Item("BACK UP SAVES", () => ShowMessage(Progress.BackUp() ? "SAVES BACKED UP" : "BACKUP FAILED"), "COPIES EVERY FILE"),
-                DeleteRow("DELETE STORY", "story"),
-                DeleteRow("DELETE CHALLENGES", "challenge"),
-                DeleteRow("DELETE MARATHON", "marathon"),
+                DeleteRow("DELETE CAMPAIGN DATA", "story"),
+                DeleteRow("DELETE CHALLENGE DATA", "challenge"),
+                DeleteRow("DELETE MARATHON DATA", "marathon"),
                 DeleteRow("DELETE EVERYTHING", null),
+                new() { Label = "REVERIFY ROM", Value = () => _romStatus, Activate = VerifyRom, Help = "CHECK THE GAME FILE" },
+                Item("BACK UP SAVES", () => _items[_selected].Label = Progress.BackUp() ? "SAVES BACKED UP" : "BACKUP FAILED", "COPIES EVERY FILE"),
+                Item("RESET SETTINGS", ResetSettings, "BACK TO THE DEFAULTS"),
                 Item("OPEN DATA FOLDER", () => OS.ShellOpen(ProjectSettings.GlobalizePath("user://")), "SETTINGS AND SCREENSHOTS"),
             },
         };
@@ -710,16 +816,16 @@ public partial class MenuOverlay : Node2D
         }
         else
         {
-            ShowMessage("ONLY IN THE TITLE MENU");
+            ShowMessage("ONLY ON THE TITLE SCREEN!");
         }
-    }, $"ONLY FROM FILE {Saves.Slot}");
+    }, $"ONLY FROM FILE {Saves.Slot}", kind == null);
 
     private List<MenuItem> PackItems()
     {
         var items = new List<MenuItem>
         {
             Item("OPEN FOLDER", () => OS.ShellOpen(_main.PackDirectory), "PUT .IPS OR .BPS MODS HERE"),
-            Item("REFRESH", BuildTab, "LOOK FOR NEW PACKS"),
+            Item("REFRESH LIST", BuildTab, "LOOK FOR NEW PACKS"),
         };
 
         if (OS.GetName() == "Android")
@@ -746,7 +852,7 @@ public partial class MenuOverlay : Node2D
             {
                 if (!_settings.ResourcePacks.Remove(file))
                 {
-                    _settings.ResourcePacks.Add(file);
+                    _settings.ResourcePacks.Insert(0, file); // the newest is the strongest
                 }
 
                 _packsChanged = true;
@@ -756,10 +862,10 @@ public partial class MenuOverlay : Node2D
             items.Add(new MenuItem
             {
                 Label = Shorten(Path.GetFileNameWithoutExtension(file), 21),
-                Value = () => OnOff[_settings.ResourcePacks.Contains(file) ? 1 : 0],
+                Value = () => _settings.ResourcePacks.IndexOf(file) is var place and >= 0 ? (place + 1).ToString() : "",
                 Activate = Toggle,
                 Adjust = _ => Toggle(),
-                Help = "APPLIES ON THE TITLE SCREEN",
+                Help = "1 IS THE STRONGEST",
             });
         }
 
@@ -806,7 +912,7 @@ public partial class MenuOverlay : Node2D
             items.Add(new MenuItem
             {
                 Label = "DEADZONE",
-                Value = () => (_settings.Deadzone / 100.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture),
+                Value = () => (_settings.Deadzone / 10).ToString(),
                 Slider = () => _settings.Deadzone / 10,
                 SetSlider = v => { _settings.Deadzone = v * 10; _settings.Save(); },
             });
@@ -814,7 +920,7 @@ public partial class MenuOverlay : Node2D
 
         foreach (var (action, label) in GameSettings.Actions)
         {
-            items.Add(new MenuItem { Label = label, Binding = action, Activate = () => _rebinding = true, Help = "PRESS F5 TO RESET BINDINGS" });
+            items.Add(new MenuItem { Label = label, Binding = action, Activate = StartRebinding, Help = "PRESS F5 TO RESET BINDINGS" });
         }
 
         items.Add(Item("RESET BINDINGS", ResetBindings));
@@ -828,11 +934,14 @@ public partial class MenuOverlay : Node2D
 
     private MenuItem Choice(string label, string key, string help, string[] values, Action apply = null)
     {
-        void Step(int direction)
+        void Set(int value)
         {
-            _settings[key] = Wrap(_settings[key] + direction, values.Length);
-            (apply ?? _settings.Apply)();
-            _settings.Save();
+            if (_settings[key] != value)
+            {
+                _settings[key] = value;
+                (apply ?? _settings.Apply)();
+                _settings.Save();
+            }
         }
 
         return new MenuItem
@@ -840,8 +949,11 @@ public partial class MenuOverlay : Node2D
             Label = label,
             Help = help,
             Value = () => values[_settings[key]],
-            Adjust = Step,
-            Activate = () => Step(1),
+            Ways = () => (_settings[key] > 0, _settings[key] < values.Length - 1),
+
+            // Left and right stop at the ends. A click only goes one way, so it starts over.
+            Adjust = direction => Set(Math.Clamp(_settings[key] + direction, 0, values.Length - 1)),
+            Activate = () => Set(Wrap(_settings[key] + 1, values.Length)),
         };
     }
 
@@ -865,15 +977,30 @@ public partial class MenuOverlay : Node2D
 
     private void ResetSettings()
     {
+        var row = _items[_selected];
+
         if (!_confirmReset)
         {
             _confirmReset = true;
+            row.Label = "RESET SETTINGS: SURE?";
             return;
         }
 
         _confirmReset = false;
         _settings.Reset();
-        ShowMessage("SETTINGS RESET");
+        row.Label = "SETTINGS RESET";
+    }
+
+    /// <summary>Whatever had to be chosen a second time wasn't.</summary>
+    private void ForgetSure()
+    {
+        _sure = -1;
+
+        if (_confirmReset)
+        {
+            _confirmReset = false;
+            _items.First(i => i.Label == "RESET SETTINGS: SURE?").Label = "RESET SETTINGS";
+        }
     }
 
     private void VerifyRom()
@@ -1046,6 +1173,13 @@ public partial class MenuOverlay : Node2D
         return "";
     }
 
+    private void StartRebinding()
+    {
+        _rebinding = true;
+        _rebindTime = RebindTime;
+    }
+
+    /// <summary>As in Super Mario Bros. Definitive Edition, Escape empties a place, and waiting changes nothing.</summary>
     private void HandleRebinding(InputEvent @event)
     {
         var action = _items[_selected].Binding;
@@ -1053,11 +1187,11 @@ public partial class MenuOverlay : Node2D
         switch (@event)
         {
             case InputEventMouseButton { Pressed: true }:
-            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }:
                 _rebinding = false;
                 return;
 
-            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Delete }:
+            // Pausing is what Escape is for.
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } when ControllerTab || action != "pause":
                 Bind(action, "");
                 return;
 
@@ -1092,8 +1226,7 @@ public partial class MenuOverlay : Node2D
     private void Move(int direction)
     {
         Blip();
-        _confirmReset = false;
-        _sure = -1;
+        ForgetSure();
 
         if (_page == Page.Levels)
         {
@@ -1108,9 +1241,15 @@ public partial class MenuOverlay : Node2D
 
         // The tab header counts as the row above the first one.
         var header = _page == Page.Settings ? 1 : 0;
-        _selected = Wrap(_selected + header + direction, _items.Count + header) - header;
+        var next = _selected + header + direction;
+        var count = _items.Count + header;
+        _selected = (GoesAround ? Wrap(next, count) : Math.Clamp(next, 0, count - 1)) - header;
         ScrollToSelection();
     }
+
+    /// <summary>Whether the last row leads to the first again. The same menus as in Super Mario Bros. Definitive Edition.</summary>
+    private bool GoesAround => _page is Page.Files or Page.Multiplayer or Page.Local or Page.Join or Page.Online or Page.Host or Page.Code
+        or Page.Account or Page.AccountForm or Page.AccountCode or Page.Updates;
 
     private const int LevelColumns = 3;
 
@@ -1363,8 +1502,7 @@ public partial class MenuOverlay : Node2D
             if (_selected != i)
             {
                 _selected = i;
-                _confirmReset = false;
-                _sure = -1;
+                ForgetSure();
                 Blip();
             }
 
@@ -1379,9 +1517,10 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause => 100, Page.Local => 80, Page.Join => 72, Page.Online => Net.Active && !Net.Connected ? 120 : 70, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 60, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Files or Page.Results ? 13 : 16;
+    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Files or Page.Modes or Page.Results ? 13 : 16;
+    private int ListWidth => _page is Page.Online or Page.Host or Page.Code or Page.Account or Page.AccountForm ? 224 : _page == Page.Join ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -1399,7 +1538,7 @@ public partial class MenuOverlay : Node2D
 
         if (_page != Page.Settings)
         {
-            return new Rect2(48, ListY + (index * ListSpacing) - 3, 160, ListSpacing);
+            return new Rect2(128 - (ListWidth / 2), ListY + (index * ListSpacing) - 3, ListWidth, ListSpacing);
         }
 
         var row = index - _scroll;
@@ -1419,6 +1558,21 @@ public partial class MenuOverlay : Node2D
 
         _messageTime -= delta;
 
+        if (_rebinding && (_rebindTime -= delta) <= 0)
+        {
+            _rebinding = false;
+        }
+
+        if (_quitting > 0)
+        {
+            _quitting -= HoldsBack ? delta : QuitTime;
+
+            if (HoldsBack && _quitting <= 0)
+            {
+                GetTree().Quit();
+            }
+        }
+
         if (IsOpen && !_rebinding)
         {
             var direction = ReadPadDirection();
@@ -1434,6 +1588,9 @@ public partial class MenuOverlay : Node2D
 
         QueueRedraw();
     }
+
+    private bool HoldsBack => IsOpen && _page == Page.Title
+        && (Input.IsKeyPressed(Key.Escape) || _settings.IsPressed("ui_back") || _settings.IsPressed("pause"));
 
     private void Blip()
     {
@@ -1578,6 +1735,15 @@ public partial class MenuOverlay : Node2D
     {
         if (_page == Page.Text)
         {
+            if (_behind is { } menu)
+            {
+                // The menu under the line for a chat message
+                var typing = new Behind(_root, _page, _items, _selected, _scroll);
+                (_root, _page, _items, _selected, _scroll) = menu;
+                DrawMenu(view);
+                (_root, _page, _items, _selected, _scroll) = typing;
+            }
+
             DrawTyping(view);
             return;
         }
@@ -1601,6 +1767,7 @@ public partial class MenuOverlay : Node2D
             case Page.Title:
                 DrawTexture(HasFrame ? _plainLogo : _logo, new Vector2(88, 44), HasFrame ? TextColor : Colors.White);
                 DrawList();
+                DrawCentered(_quitting > 0 ? "QUITTING GAME..." : "", 152, TextColor);
                 break;
 
             case Page.Pause when HasBigButtons:
@@ -1632,12 +1799,13 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Join:
-                DrawCentered(_mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" }, 54, SelectedColor);
+                DrawPanel(Panel);
+                DrawCentered(_mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" }, 30, SelectedColor);
                 DrawList();
-                DrawCentered(Touch.Phone || _joined.Contains(GameSettings.SecondKeyboard) || !_joined.Contains(GameSettings.Keyboard) ? "" : $"KEYBOARD 2: PRESS {OS.GetKeycodeString(_settings.SecondJumpKey).ToUpperInvariant()}", 153, DimColor);
+                DrawJoinNote();
                 break;
 
-            case Page.Online:
+            case Page.Online or Page.Host or Page.Code:
                 DrawOnline();
                 break;
 
@@ -1646,7 +1814,7 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Files:
-                DrawCentered(_erasing ? "ERASE A FILE" : "CHOOSE A FILE", 54, SelectedColor);
+                DrawCentered(_sure >= 0 ? "PRESS AGAIN TO ERASE" : _erasing ? "ERASE WHICH FILE?" : "SELECT FILE", 54, _erasing ? WarningColor : SelectedColor);
                 DrawList();
                 break;
 
@@ -1707,7 +1875,8 @@ public partial class MenuOverlay : Node2D
 
             if (!player && _items[i].Value?.Invoke() is { } value && (value != "" || _items[i].Field))
             {
-                label += " " + (value != "" ? Shorten(value.ToUpperInvariant(), 16) : "-");
+                var room = _items[i].Field ? Math.Min(18, (ListWidth / 8) - 5 - label.Length) : 18;
+                label += ": " + (value != "" ? Shorten(value.ToUpperInvariant(), room) : "-");
             }
 
             if (HasBigButtons)
@@ -1717,7 +1886,8 @@ public partial class MenuOverlay : Node2D
             }
 
             var y = ListY + (i * ListSpacing);
-            var color = player && i >= _joined.Count ? DimColor : TextColor;
+            var color = !player ? _page == Page.Join && i == Party.MaxPlayers && _joined.Count < 2 ? DimColor : TextColor
+                : i >= _joined.Count ? DimColor : Main.PlayerColor(i);
             DrawCentered(label, y, i == _selected ? SelectedColor : color);
 
             if (i == _selected)
@@ -1726,13 +1896,13 @@ public partial class MenuOverlay : Node2D
             }
         }
 
-        if (_page is Page.Multiplayer or Page.Local or Page.Online or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
+        if (_page is Page.Multiplayer or Page.Local or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
         {
             var lines = _items[_selected].Help.Split('\n');
 
             for (var i = 0; i < lines.Length; i++)
             {
-                DrawCentered(lines[i], (_page switch { Page.Online => 155, Page.RunType => 134, _ => 144 }) + (i * 10), DimColor);
+                DrawCentered(lines[i], (_page switch { Page.RunType => 134, _ => 144 }) + (i * 10), DimColor);
             }
         }
     }
@@ -1763,8 +1933,8 @@ public partial class MenuOverlay : Node2D
         }
 
         var help = _rebinding
-            ? (ControllerTab ? "PRESS A BUTTON - ESC CANCEL" : "PRESS A KEY - ESC CANCEL")
-            : _selected < 0 ? "LEFT OR RIGHT CHANGES TAB" : _items[_selected].Help;
+            ? (ControllerTab ? "PRESS A BUTTON - ESC EMPTIES" : "PRESS A KEY - ESC EMPTIES")
+            : _selected < 0 ? "LEFT OR RIGHT CHANGES TAB" : _sure >= 0 ? "WARNING! THIS DELETES DATA!" : _items[_selected].Help;
         DrawCentered(help, 206, DimColor);
     }
 
@@ -1779,10 +1949,9 @@ public partial class MenuOverlay : Node2D
             DrawRect(new Rect2(Panel.Position.X + 4, y - 2, Panel.Size.X - 8, RowHeight), new Color(1, 1, 1, 0.12f));
         }
 
-        DrawText(item.Label, new Vector2(LabelX, y), color);
-
         if (item.Binding != null)
         {
+            DrawText(item.Label, new Vector2(LabelX, y), color);
             var bindings = _settings.Bindings(item.Binding, ControllerTab);
 
             for (var slot = 0; slot < 2; slot++)
@@ -1806,7 +1975,38 @@ public partial class MenuOverlay : Node2D
         }
 
         var value = item.Value?.Invoke() ?? "";
-        DrawText(value, new Vector2(ValueRight - _font.TextWidth(value), y), color);
+        var letters = item.Slider != null || value == "" ? LineLetters : LineLetters - 1 - value.Length;
+        DrawText(Scrolled(item.Label, letters, selected), new Vector2(LabelX, y), color);
+        var left = ValueRight - _font.TextWidth(value);
+        DrawText(value, new Vector2(left, y), index == _sure ? WarningColor : color);
+
+        if (selected && item.Ways?.Invoke() is var (less, more))
+        {
+            DrawSideArrow(new Vector2(left - 5, y + 3), less, -2);
+            DrawSideArrow(new Vector2(ValueRight + 4, y + 3), more, 2);
+        }
+    }
+
+    /// <summary>What doesn't fit goes past while its row is selected, and is cut off otherwise.</summary>
+    private static string Scrolled(string text, int letters, bool selected)
+    {
+        if (text.Length <= letters)
+        {
+            return text;
+        }
+
+        // Waits a moment at both ends
+        var hidden = text.Length - letters;
+        var step = selected ? (int)(Time.GetTicksMsec() / 250 % (ulong)(hidden + 8)) : 0;
+        return text.Substring(Math.Clamp(step - 4, 0, hidden), letters);
+    }
+
+    private void DrawSideArrow(Vector2 center, bool shown, int tip)
+    {
+        if (shown)
+        {
+            DrawColoredPolygon(new[] { center + new Vector2(-tip, -4), center + new Vector2(-tip, 4), center + new Vector2(tip, 0) }, SelectedColor);
+        }
     }
 
     private string BindingName(string binding)

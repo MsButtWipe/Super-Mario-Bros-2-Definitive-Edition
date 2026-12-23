@@ -70,12 +70,13 @@ dotnet build Smb2Godot.csproj
 | Move | Arrow keys | Left stick or D-pad | Point; the character walks there |
 | Doors, vines / duck | Up / Down | Up / Down | Point above / below the character |
 | Jump, confirm | `Z` | A | Left button |
-| Run, pick up, throw | `X` | X or Y | Right button |
-| Pause, menu | `Esc` or `Enter` | Menu / Start | Middle button |
+| Run, pick up, throw | `X` | X | Right button |
+| Pause, menu | `Esc` | Menu / Start | Middle button |
 
 Menus: point and click, right button goes back, the wheel moves, and either side
 of the header changes tab. LB and RB change tab on a controller. All keys and
-buttons can be changed, two for each action.
+buttons can be changed, two for each action; `Esc` empties one. Holding Back for two
+seconds in the first menu quits the game.
 
 Shortcuts: `F2` screenshot, `F4` FPS, `F5` reset bindings (on a bindings tab),
 `F11` or `Alt+Enter` fullscreen.
@@ -119,19 +120,20 @@ Progress replaced by the account's is kept in `backup_slot_N` until the next tim
 ### Settings
 
 * **Video** - mode, size, rendering, scaling, VSync, framerate limit, visible FPS.
-* **Audio** - volumes, the version music and sound effects are from, voices and
-  menu BGM.
+  On Android, Hide phone bars takes the place of mode.
+* **Audio** - volumes, menu sounds and music, audio when not focused, the version
+  music and sound effects are from, voices.
 * **Visuals** - game style (Classic, All-Stars or Advance), text shadows, colours, scanlines, sprite flicker, flashes, shaking,
   level timer, extra HUD, visible timers, shown buttons.
 * **Resource Packs** - see Mods.
-* **Gameplay** - physics (Classic, All-Stars or Advance), fast forward, fast loading, slowdown, short cards, skip bonus
+* **Gameplay** - physics style (Classic, All-Stars or Advance), fast forward, fast loading, slowdown, short cards, skip bonus
   chance, auto run, pause unfocused, and the features from Super Mario Advance
   below.
-* **Difficulty** - infinite lives, starting lives, infinite continues, where a
-  continue starts, damage, more hearts.
+* **Difficulty** - damage, infinite lives, starting lives, infinite continues, where
+  the game goes on after a game over, level design, more hearts.
 * **Keyboard**, **Controller**, **Mouse** - bindings, deadzone, cursor, mouse play.
-* **Data** - ROM reverify, reset settings, back up saves, delete progress, open
-  data folder.
+* **Data** - delete progress, reverify ROM, back up saves, reset settings, open data
+  folder.
 
 Wide sizes show the real level on both sides. Enemies and items come in just
 outside the wide picture instead of at the edge of the NES screen, so they are
@@ -176,7 +178,7 @@ All are off until they are turned on, under Gameplay or Difficulty:
 
 ### Multiplayer
 
-Multiplayer, Local on the title menu, for 2 to 4 players. Everybody presses jump
+Play Game, a file, Multiplayer, Local, for 2 to 4 players. Everybody presses jump
 on their own controls to join.
 
 * **Take Turns** - each player has their own game; after losing a life it is the
@@ -191,16 +193,23 @@ jump and `F` to run and pick up. If those keys are in use, it is the arrow keys,
 `.` and `,`. The mouse belongs to the player with the keyboard. The camera
 follows whoever is ahead, and players left behind are brought back.
 
-**Online** (2 or more computers): one player chooses Host Game, the others enter that
-player's IP and port. Over the internet the host has to forward the port (UDP) in
-their router. Everybody plays their own game and sees the others in the same area,
-with names and chat; players do not touch each other.
+**Online** (2 to 8 devices): one player chooses Host Game and gets two codes, one for
+the internet and one for players on the same network. The others choose Join Game and
+type a code, or an IP address. A code is the address and port in another form, made and
+read by `scripts/HostCode.cs` as in Super Mario Bros. Definitive Edition, so no service
+in between is needed. Over the internet the host has to forward the port (UDP) in their
+router. The game only asks the router for the internet address; if it doesn't tell, the
+host can type it.
+
+Everybody plays their own game and sees the others in the same area, with names and
+chat (`T`, also in menus); players do not touch each other. A lost connection is tried
+again five times.
 
 ### Mods
 
 Put `.ips` or `.bps` patches for the USA ROM in the resource packs folder
-(Settings, Resource Packs, Open Folder) and turn them on in the list. They are
-applied in memory; the ROM is never changed.
+(Settings, Resource Packs, Open Folder) and turn them on in the list. Number 1
+is the strongest. They are applied in memory; the ROM is never changed.
 
 ## Building the game
 
@@ -231,8 +240,8 @@ folder in the Files app. The parts of All-Stars and Advance are in the game.
 The Touch section takes the place of Mouse in the settings, with the options
 from `SETTINGS_STANDARD.md`. `scripts/Touch.cs` draws the buttons and follows the
 fingers, and `scripts/MenuTouch.cs` puts the entries of a menu on one side as big
-buttons. Both work as in Super Mario Bros. Definitive Edition, except that the
-buttons stay away from a menu they would cover on a narrow screen.
+buttons. Both work as in Super Mario Bros. Definitive Edition: the settings are used
+with the D-pad and A, and every other menu is tapped.
 
 Long lists can be dragged, and every menu but the first has a back button. The
 picture fills the screen, and the settings about windows are left out.
@@ -321,6 +330,7 @@ godot/
 │   ├── WideRenderer.cs    # draws the level beside the NES screen
 │   ├── WideLevel.cs       # makes the game use the wide picture for enemies
 │   ├── TallLevel.cs       # the same for vertical areas
+│   ├── HostCode.cs       # the codes for joining online
 │   ├── Online.cs          # online play, and drawing other players and ghosts
 │   ├── LevelRun.cs        # story, marathon and challenge runs, and their clock
 │   ├── Progress.cs        # save files

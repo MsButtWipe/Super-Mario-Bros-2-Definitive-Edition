@@ -23,25 +23,31 @@ public sealed class Appearance
 
 /// <summary>
 /// Playing online, the way Super Mario World Definitive Edition does it: one
-/// player hosts and the others join by address. Everybody plays a game of
-/// their own, sees the others who are in the same place, and can chat.
+/// player hosts and the others join with a code made from that device's
+/// address (see HostCode). Everybody plays a game of their own, sees the
+/// others who are in the same place, and can chat.
 /// </summary>
 public partial class Online : Node
 {
     private const string Game = "SMB2DE";
     private const byte Version = 1;
-    private const int MaxOthers = 7;
+    public const int MaxPlayers = 8;
+    private const int MaxOthers = MaxPlayers - 1;
     private const int MaxSprites = 24;
-    private const double ConnectTime = 5;
+    private const double ConnectTime = 6;
+    private const double GoodbyeTime = 0.4; // how long the others get to hear that the host stopped
+    private const double RejoinWait = 3;
+    private const int RejoinTries = 5;
     private const double SendTime = 1 / 30.0;
-    private const double ShownTime = 6;
+    private const double ShownTime = 8;
     private const double ChatTime = 3;  // no more than ChatLimit messages in this many seconds
     private const int ChatLimit = 5;
 
-    public const int NameLength = 12;
-    public const int ChatLength = 40;
+    public const int DefaultPort = 25565; // as in the other Definitive Edition games
+    public const int NameLength = 16;
+    public const int ChatLength = 100;
 
-    private const byte Hello = 1, State = 2, Chat = 3;
+    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5;
 
     public sealed class Other
     {
@@ -65,8 +71,22 @@ public partial class Online : Node
     /// <summary>Only reachable from this computer, for testing.</summary>
     public bool Loopback { get; init; }
 
-    public bool Active => _net != null;
+    public bool Active => _net != null || Rejoining;
     public bool Connected { get; private set; }
+
+    /// <summary>The connection was lost, and is tried again for a while.</summary>
+    public bool Rejoining { get; private set; }
+
+    /// <summary>In a room with others, or on the way back to it.</summary>
+    public bool InRoom => Connected || Rejoining;
+    public bool CanChat => Connected;
+
+    /// <summary>The address this network has on the internet, or nothing if the router doesn't tell.</summary>
+    public string InternetAddress { get; set; } = "";
+    public bool AskingRouter { get; private set; }
+
+    /// <summary>The code for players who are not on the same network.</summary>
+    public string InternetCode => HostCode.Make(InternetAddress, _settings.OnlinePort);
     public bool Hosting { get; private set; }
     public IEnumerable<Other> Others => _others.Values;
     public IReadOnlyList<Line> Lines => _lines;
@@ -74,17 +94,24 @@ public partial class Online : Node
     /// <summary>How this player looks now, or null when not in a level.</summary>
     public Appearance Own { get; set; }
 
+    /// <summary>What went wrong, as one word: port, offline, full, lost or closed.</summary>
     public event Action<string> Problem;
 
-    /// <summary>The connection was made.</summary>
-    public event Action Ready;
+    /// <summary>The connection was made, or something else about it is new.</summary>
+    public event Action Changed;
+
+    private (string Address, int Port) _host;
+    private int _tries;
+    private double _wait;
+    private SceneMultiplayer _closing;
+    private double _closingTime;
 
     public Online(GameSettings settings)
     {
         _settings = settings;
     }
 
-    private string OwnName => Clean(_settings.OnlineName, NameLength) is { Length: > 0 } name ? name : "PLAYER";
+    public string OwnName => Clean(_settings.OnlineName, NameLength) is { Length: > 0 } name ? name : "PLAYER";
 
     /// <summary>Only what the game's font can show.</summary>
     public static string Clean(string text, int length)
@@ -97,6 +124,8 @@ public partial class Online : Node
 
     public void Host()
     {
+        Leave();
+        FinishGoodbye(true);
         var peer = new ENetMultiplayerPeer();
 
         if (Loopback)
@@ -104,24 +133,33 @@ public partial class Online : Node
             peer.SetBindIP("127.0.0.1");
         }
 
-        if (peer.CreateServer(_settings.OnlinePort, MaxOthers) != Error.Ok)
+        // One more than there is room for, to be told that the game is full
+        if (peer.CreateServer(_settings.OnlinePort, MaxOthers + 1) != Error.Ok)
         {
-            Problem?.Invoke("COULD NOT USE THIS PORT");
+            Problem?.Invoke("port");
             return;
         }
 
         Use(peer);
         Hosting = Connected = true;
-        Ready?.Invoke();
+        AskRouter();
+        Changed?.Invoke();
     }
 
-    public void Join()
+    public void Join(string address, int port)
+    {
+        Leave();
+        _host = (address, port);
+        Connect();
+    }
+
+    private void Connect()
     {
         var peer = new ENetMultiplayerPeer();
 
-        if (peer.CreateClient(_settings.OnlineAddress, _settings.OnlinePort) != Error.Ok)
+        if (peer.CreateClient(_host.Address, _host.Port) != Error.Ok)
         {
-            Problem?.Invoke("ADDRESS NOT FOUND");
+            Fail("offline");
             return;
         }
 
@@ -129,34 +167,147 @@ public partial class Online : Node
         _connecting = ConnectTime;
     }
 
-    private void Use(ENetMultiplayerPeer peer)
+    /// <summary>It could not connect: the next try, or the end of it.</summary>
+    private void Fail(string reason)
     {
-        Leave();
-        _net = new SceneMultiplayer { RootPath = GetPath(), MultiplayerPeer = peer };
-        _net.PeerConnected += id => Send(Hello, id, w =>
+        Close();
+
+        if (Rejoining && _tries > 0 && reason != "full")
         {
-            w.Write(Game);
-            w.Write(Version);
-            w.Write(OwnName);
-        });
-        _net.PeerDisconnected += OnGone;
-        _net.PeerPacket += OnPacket;
-        _net.ConnectedToServer += () => { Connected = true; Ready?.Invoke(); };
-        _net.ConnectionFailed += () => End("COULD NOT CONNECT");
-        _net.ServerDisconnected += () => End("SERVER CLOSED");
+            _wait = RejoinWait;
+            return;
+        }
+
+        reason = Rejoining && reason != "full" ? "lost" : reason;
+        Rejoining = false;
+        Problem?.Invoke(reason);
     }
 
-    private void End(string reason)
+    /// <summary>
+    /// Asks the router for the address the internet sees. It only asks: no
+    /// setting of the router is changed.
+    /// </summary>
+    private void AskRouter()
     {
-        // Not from inside the connection's own signal.
+        if (Loopback || AskingRouter || InternetAddress != "")
+        {
+            return;
+        }
+
+        AskingRouter = true;
+
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var found = "";
+
+            try
+            {
+                using var router = new Upnp();
+
+                if (router.Discover(2000, 2, "InternetGatewayDevice") == (int)Upnp.UpnpResult.Success)
+                {
+                    found = router.QueryExternalAddress();
+                }
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning("The router didn't answer: " + e.GetType().Name);
+            }
+
+            Callable.From(() =>
+            {
+                AskingRouter = false;
+
+                if (InternetAddress == "" && HostCode.IsPublic(found))
+                {
+                    InternetAddress = found;
+                }
+
+                if (IsInstanceValid(this))
+                {
+                    Changed?.Invoke();
+                }
+            }).CallDeferred();
+        });
+    }
+
+    private void Use(ENetMultiplayerPeer peer)
+    {
+        var net = _net = new SceneMultiplayer { RootPath = GetPath(), MultiplayerPeer = peer };
+        _net.PeerConnected += id =>
+        {
+            if (_net != net)
+            {
+                return;
+            }
+
+            if (Hosting && _others.Count >= MaxOthers)
+            {
+                Send(Full, id, _ => { });
+                return;
+            }
+
+            if (Hosting || id == 1)
+            {
+                // Notices a lost connection after 5 to 12 seconds, instead of up to 30
+                peer.GetPeer((int)id)?.SetTimeout(32, 5000, 12000);
+            }
+
+            Send(Hello, id, w =>
+            {
+                w.Write(Game);
+                w.Write(Version);
+                w.Write(OwnName);
+            });
+        };
+        _net.PeerDisconnected += OnGone;
+        _net.PeerPacket += (id, packet) =>
+        {
+            if (_net == net) // and not one that is saying goodbye
+            {
+                OnPacket(id, packet);
+            }
+        };
+        _net.ConnectedToServer += () =>
+        {
+            Connected = true;
+
+            if (Rejoining)
+            {
+                Rejoining = false;
+                AddLine("BACK ONLINE", NoticeColor);
+            }
+
+            Changed?.Invoke();
+        };
+        _net.ConnectionFailed += () => Later(net, () => Fail("offline"));
+        _net.ServerDisconnected += () => Later(net, Rejoin);
+    }
+
+    /// <summary>Not from inside the connection's own signal, and only if it is still the same one.</summary>
+    private void Later(SceneMultiplayer net, Action action)
+    {
         Callable.From(() =>
         {
-            Leave();
-            Problem?.Invoke(reason);
+            if (_net == net)
+            {
+                action();
+            }
         }).CallDeferred();
     }
 
-    public void Leave()
+    /// <summary>Tries to get back in for a while.</summary>
+    private void Rejoin()
+    {
+        Close();
+        Rejoining = true;
+        _tries = RejoinTries;
+        _wait = RejoinWait;
+        AddLine("CONNECTION LOST. TRYING AGAIN...", NoticeColor);
+        Changed?.Invoke();
+    }
+
+    private void Close()
     {
         _net?.MultiplayerPeer?.Close();
         _net = null;
@@ -164,7 +315,45 @@ public partial class Online : Node
         _others.Clear();
     }
 
-    public override void _ExitTree() => Leave();
+    public void Leave()
+    {
+        if (Hosting && _others.Count > 0)
+        {
+            // Tells the others that this is on purpose, so that they don't wait for the host to come back.
+            FinishGoodbye(true);
+            Send(Bye, 0, _ => { });
+            _closing = _net;
+            _closingTime = GoodbyeTime;
+            _net = null;
+        }
+
+        Rejoining = false;
+        Close();
+    }
+
+    private void FinishGoodbye(bool now)
+    {
+        if (_closing != null && (now || _closingTime <= 0 || _closing.GetPeers().Length == 0))
+        {
+            _closing.MultiplayerPeer?.Close();
+            _closing = null;
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        Leave();
+
+        // The game is closing, so this is the last chance for the goodbye to arrive.
+        for (var i = 0; _closing != null && i < GoodbyeTime * 200; i++)
+        {
+            _closing.Poll();
+            FinishGoodbye(false);
+            OS.DelayMsec(5);
+        }
+
+        FinishGoodbye(true);
+    }
 
     /// <summary>What others on the same network have to enter.</summary>
     public static string LocalAddress()
@@ -179,7 +368,7 @@ public partial class Online : Node
         }
         catch (SocketException)
         {
-            return "127.0.0.1";
+            return ""; // not on a network
         }
     }
 
@@ -190,8 +379,23 @@ public partial class Online : Node
         _time += delta;
         _net?.Poll();
 
+        if (_closing != null)
+        {
+            _closingTime -= delta;
+            _closing.Poll();
+            FinishGoodbye(false);
+        }
+
         if (_net == null)
         {
+            _wait -= delta;
+
+            if (Rejoining && _wait <= 0)
+            {
+                _tries--;
+                Connect();
+            }
+
             return;
         }
 
@@ -201,8 +405,7 @@ public partial class Online : Node
 
             if (_connecting <= 0)
             {
-                Leave();
-                Problem?.Invoke("COULD NOT CONNECT");
+                Fail("offline");
             }
 
             return;
@@ -227,11 +430,13 @@ public partial class Online : Node
 
     public bool Shown(Line line) => line.Until > _time;
 
-    private void AddLine(string text, Color color)
+    private static readonly Color NoticeColor = new("ffe27a");
+
+    public void AddLine(string text, Color color)
     {
         _lines.Add(new Line(text, color, _time + ShownTime));
 
-        if (_lines.Count > 8)
+        if (_lines.Count > 5)
         {
             _lines.RemoveAt(0);
         }
@@ -290,7 +495,8 @@ public partial class Online : Node
     {
         if (_others.Remove(id, out var other))
         {
-            AddLine(other.Name + " LEFT", Main.PlayerColor(other.Number));
+            AddLine(other.Name + " LEFT", NoticeColor);
+            Changed?.Invoke();
         }
     }
 
@@ -302,7 +508,18 @@ public partial class Online : Node
             var reader = new BinaryReader(new MemoryStream(packet), Encoding.UTF8);
             var kind = reader.ReadByte();
 
-            if (kind == Hello)
+            if (kind is Bye or Full)
+            {
+                if (id == 1 && !Hosting)
+                {
+                    Later(_net, () =>
+                    {
+                        Leave();
+                        Problem?.Invoke(kind == Full ? "full" : "closed");
+                    });
+                }
+            }
+            else if (kind == Hello)
             {
                 if (packet.Length > 200 || _others.ContainsKey(id) || _others.Count >= MaxOthers || reader.ReadString() != Game)
                 {
@@ -327,7 +544,8 @@ public partial class Online : Node
                 }
 
                 _others[id] = new Other { Name = name, Number = number };
-                AddLine(name + " JOINED", Main.PlayerColor(number));
+                AddLine(name + " JOINED", NoticeColor);
+                Changed?.Invoke();
             }
             else if (!_others.TryGetValue(id, out var other))
             {

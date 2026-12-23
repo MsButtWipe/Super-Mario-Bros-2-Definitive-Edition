@@ -23,8 +23,11 @@ public partial class MenuOverlay
     /// <summary>Whether the Touch settings are open, so that every change shows right away.</summary>
     public bool ShowsTouch => IsOpen && _page == Page.Settings && TabNames[_tab] == "TOUCH";
 
+    /// <summary>On a touch screen, only the D-pad and its buttons go through the settings.</summary>
+    public bool NeedsPad => IsOpen && _page == Page.Settings;
+
     /// <summary>Whether the entries of this page are buttons that are easy to tap.</summary>
-    public bool HasBigButtons => IsOpen && (_page == Page.Pause ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
+    public bool HasBigButtons => IsOpen && (ShownPage == Page.Pause ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
 
     private Vector2 Insets => _main.TouchControls.Insets;
 
@@ -39,7 +42,7 @@ public partial class MenuOverlay
 
     /// <summary>The side with the buttons, or 0 for the normal list. On a narrow picture there is no room beside the page.</summary>
     private int ButtonsAt => Touch.Wanted && ButtonsWidth >= LeastWidth
-        && _page is not (Page.Pause or Page.Settings or Page.Levels or Page.Text or Page.Credits) ? _settings["touch/menu_side"] : 0;
+        && ShownPage is not (Page.Pause or Page.Settings or Page.Levels or Page.Text or Page.Credits) ? _settings["touch/menu_side"] : 0;
 
     /// <summary>How far the rest of the page moves aside for the buttons.</summary>
     public float PageShift
@@ -59,7 +62,7 @@ public partial class MenuOverlay
 
     private Rect2 BigButton(int index)
     {
-        if (_page == Page.Pause)
+        if (ShownPage == Page.Pause)
         {
             var all = (_items.Count * (PauseButtonHeight + ButtonGap)) - ButtonGap;
             return new Rect2(58, 128 - (all / 2) + (index * (PauseButtonHeight + ButtonGap)), 140, PauseButtonHeight);
@@ -76,7 +79,7 @@ public partial class MenuOverlay
     {
         var area = BigButton(index);
         var color = index == _selected ? SelectedColor : TextColor;
-        var letters = (int)(area.Size.X - 8) / 8;
+        var letters = (int)(area.Size.X - 4) / 8;
         DrawSetTransform(Vector2.Zero);
         DrawRect(area, color);
         DrawRect(area.Grow(-1), new Color(0.06f, 0.04f, 0.12f));

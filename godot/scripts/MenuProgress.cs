@@ -20,7 +20,9 @@ public partial class MenuOverlay
     private RunKind _choosing;       // what the page with all levels is for
     private int? _runLevel;          // what the page about warps is for; null is the full Marathon
     private bool _erasing;
+    private bool _pickingSave;       // choosing a file for the online game
     private int _sure = -1;          // the row that has to be chosen a second time
+    private bool _surer;             // and even a third time
     private RunResult _result;
 
     /// <summary>Play Game, up to what was chosen.</summary>
@@ -32,8 +34,8 @@ public partial class MenuOverlay
 
     private Progress Saves => _main.Progress;
 
-    /// <summary>A row that has to be chosen twice.</summary>
-    private MenuItem Careful(string label, Action action, string help = "")
+    /// <summary>A row that has to be chosen twice, or three times.</summary>
+    private MenuItem Careful(string label, Action action, string help = "", bool extra = false)
     {
         MenuItem item = null;
         item = new MenuItem
@@ -47,6 +49,13 @@ public partial class MenuOverlay
                 if (_sure != row)
                 {
                     _sure = row;
+                    _surer = false;
+                    return;
+                }
+
+                if (extra && !_surer)
+                {
+                    _surer = true;
                     return;
                 }
 
@@ -54,7 +63,7 @@ public partial class MenuOverlay
                 action();
             },
         };
-        item.Value = () => _sure >= 0 && _items.IndexOf(item) == _sure ? "SURE?" : "";
+        item.Value = () => _sure >= 0 && _items.IndexOf(item) == _sure ? _surer ? "YOU SURE?" : "CONFIRM?" : "";
         return item;
     }
 
@@ -65,24 +74,25 @@ public partial class MenuOverlay
         for (var i = 1; i <= Progress.Slots; i++)
         {
             var slot = i;
-            var text = $"FILE {slot}  {Progress.Describe(slot)}";
-            items.Add(_erasing ? Careful(text, () => EraseFile(slot)) : Item(text, () => ChooseFile(slot)));
+            var text = $"FILE {slot} - {Progress.Describe(slot)}";
+            var row = _erasing ? Careful(text, () => EraseFile(slot)) : Item(text, () => ChooseFile(slot));
+            row.Value = null; // the title asks
+            items.Add(row);
         }
-
-        items.Add(_erasing ? Item("CANCEL", Back) : Item("ERASE", () => { _erasing = true; GoTo(Page.Files); }));
 
         if (!_erasing)
         {
-            items.Add(Item("BACK", Back));
+            items.Add(Item("ERASE FILE", () => { _erasing = true; GoTo(Page.Files); }));
         }
 
+        items.Add(Item("BACK", Back));
         return items;
     }
 
     private void ChooseFile(int slot)
     {
         _main.SelectSlot(slot);
-        GoTo(Page.Modes);
+        GoTo(_pickingSave ? Page.Online : Page.Modes);
     }
 
     private void EraseFile(int slot)
@@ -96,27 +106,30 @@ public partial class MenuOverlay
 
     private List<MenuItem> ModeItems() => new()
     {
-        Item("STORY", () =>
-        {
-            if (Saves.HasStory)
-            {
-                GoTo(Page.StoryMode);
-            }
-            else
-            {
-                PlayRun?.Invoke(new RunPlan(RunKind.Story));
-            }
-        }, "SAVE THE DREAM WORLD"),
+        Item("STORY", OpenStory, "SAVE THE DREAM WORLD"),
         Item("CHALLENGES", () => GoTo(Page.Challenges), "SOMETHING TO FIND\nIN EVERY LEVEL"),
         Item("MARATHON", () => OpenMarathon(), "RACE AGAINST\nTHE CLOCK"),
+        Item("MULTIPLAYER", () => GoTo(Page.Multiplayer), "HERE OR ONLINE"),
         Item("BACK", Back),
     };
 
+    private void OpenStory()
+    {
+        if (Saves.HasStory)
+        {
+            GoTo(Page.StoryMode);
+        }
+        else
+        {
+            PlayRun?.Invoke(new RunPlan(RunKind.Story));
+        }
+    }
+
     private List<MenuItem> StoryItems() => new()
     {
+        Careful("NEW GAME", () => PlayRun?.Invoke(new RunPlan(RunKind.Story)), "STARTS THE STORY OVER"),
         Item("CONTINUE", () => PlayRun?.Invoke(new RunPlan(RunKind.Story, Continue: true)),
             $"LEVEL {Levels.Name(Math.Clamp(Saves.Get("story/level"), 0, Levels.Last))}\nLIVES {Math.Max(0, Saves.Get("story/lives") - 1)}"),
-        Careful("NEW GAME", () => PlayRun?.Invoke(new RunPlan(RunKind.Story)), "STARTS THE STORY OVER"),
         Item("BACK", Back),
     };
 
@@ -143,14 +156,16 @@ public partial class MenuOverlay
     {
         Item("FULL MARATHON", () => { _runLevel = null; GoTo(Page.RunType); }),
         Item("SINGLE LEVEL", () => OpenLevels(RunKind.LevelMarathon, true)),
-        new MenuItem
-        {
-            Label = "GHOST",
-            Value = () => OnOff[_settings["marathon/ghost"]],
-            Activate = ToggleGhost,
-            Adjust = _ => ToggleGhost(),
-        },
+        GhostRow(),
         Item("BACK", Back),
+    };
+
+    private MenuItem GhostRow() => new()
+    {
+        Label = "GHOST",
+        Value = () => OnOff[_settings["marathon/ghost"]],
+        Activate = ToggleGhost,
+        Adjust = _ => ToggleGhost(),
     };
 
     private void ToggleGhost()
@@ -232,11 +247,11 @@ public partial class MenuOverlay
             items.Add(Item("LEVEL SELECT", () => Leave?.Invoke(Page.Levels)));
         }
 
-        items.Add(Item("RETURN", LeaveRun));
+        items.Add(Item("RETURN TO MENU", LeaveRun));
         return items;
     }
 
-    private void LeaveRun() => Leave?.Invoke(PageOf(_main.Run.Plan));
+    private void LeaveRun() => Leave?.Invoke(PageOf(_main.Run.Plan) is var page and not Page.Title ? page : Net.InRoom ? Page.Online : Page.Title);
 
     /// <summary>Where in the title menu a run was chosen.</summary>
     private static Page PageOf(RunPlan plan) => plan?.Kind switch
@@ -275,7 +290,7 @@ public partial class MenuOverlay
 
     private void DrawMarathon()
     {
-        DrawCentered("MARATHON", 54, SelectedColor);
+        DrawCentered("SELECT MARATHON", 54, SelectedColor);
         DrawList();
 
         foreach (var warp in new[] { false, true })
@@ -391,7 +406,8 @@ public partial class MenuOverlay
     {
         DrawPanel(new Rect2(40, 34, 176, 170));
         var plan = _result.Plan;
-        DrawCentered(plan.OneLevel ? "LEVEL " + Levels.Name(plan.Level) : "MARATHON COMPLETE", 44, SelectedColor);
+        DrawCentered("YOUR RESULTS", 41, SelectedColor);
+        DrawCentered(plan.OneLevel ? "LEVEL " + Levels.Name(plan.Level) : "FULL MARATHON", 51, DimColor);
 
         void Line(string label, string value, int y, Color color)
         {
