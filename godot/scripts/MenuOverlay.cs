@@ -879,7 +879,7 @@ public partial class MenuOverlay : Node2D
                 new() { Label = "REVERIFY ROM", Value = () => _romStatus, Activate = VerifyRom, Help = "CHECK THE GAME FILE" },
                 Item("BACK UP SAVES", () => _items[_selected].Label = Progress.BackUp() ? "SAVES BACKED UP" : "BACKUP FAILED", "COPIES EVERY FILE"),
                 Item("RESET SETTINGS", ResetSettings, "BACK TO THE DEFAULTS"),
-                Item("OPEN DATA FOLDER", () => OS.ShellOpen(ProjectSettings.GlobalizePath("user://")), "SETTINGS AND SCREENSHOTS"),
+                Item("OPEN DATA FOLDER", () => OS.ShellOpen(DataFolder.Full("")), "SETTINGS AND SCREENSHOTS"),
             },
         };
     }

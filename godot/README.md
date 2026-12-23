@@ -117,6 +117,20 @@ Definitive Edition game (`../BUTT_WIPE_ACCOUNTS.md`). Progress is synced after
 saving. If the device and the account both have something new, the player chooses.
 Progress replaced by the account's is kept in `backup_slot_N` until the next time.
 
+**Extras > Account > Other Devices** brings the ROM and the mods to another device
+of the same player: through their own Google Drive, or directly over the same
+Wi-Fi. They never go through the account server. **What to Save** chooses what the
+account keeps.
+
+### Languages
+
+English and 11 others, first in the Video tab and on the screen that asks for the
+ROM. `styles/languages.tsv` has one text on each line and one column for each
+language; an empty one means that it is the same as in English. The game's code
+uses the English text, and `scripts/Language.cs` finds the translation when it is
+drawn. `scripts/NesLetters.cs` has the letters the game's font lacks. To find
+texts without a translation, use `--report-texts`.
+
 ### Settings
 
 * **Video** - mode, size, rendering, scaling, VSync, framerate limit, visible FPS.
@@ -215,6 +229,9 @@ Put `.ips` or `.bps` patches for the USA ROM in the resource packs folder
 (Settings, Resource Packs, Open Folder) and turn them on in the list. Number 1
 is the strongest. They are applied in memory; the ROM is never changed.
 
+**Create New Pack** makes a folder there with the game's own pictures and colors
+to draw over, and a `HOW TO.txt`. Such packs change the Classic Game Style.
+
 ## Building the game
 
 `build_exes.ps1` builds the Windows, Linux and Android versions into
@@ -238,6 +255,22 @@ one. On Android it asks. On an iPhone or iPad, the ROM goes into the game's
 folder in the Files app. The parts of All-Stars and Advance are in the game.
 
 `build/` and the ROMs in `rom/` are never committed.
+
+### Installers and portable versions
+
+`python ../tools/make_release.py` packs the finished builds into `build/release/`
+and publishes nothing. It stops when it finds a ROM in a build. It needs Inno
+Setup 7 for Windows, and the Mac app and `.dmg` from the workflow.
+
+| File | What it does |
+|---|---|
+| `Windows-Setup.exe` | Installs for the current person, with a Start menu entry and an uninstaller |
+| `Linux.run` | `sh FILE` installs it and adds it to the applications menu. `--help` lists the options |
+| `macOS.dmg` | The app beside a link to Applications |
+| `...-Portable` | Runs from any folder. While `portable.txt` is beside the game, everything it saves goes in the `config` folder there (`scripts/DataFolder.cs`) |
+| The other files | The plain builds, which the in-game updater downloads |
+
+Uninstalling keeps the saves.
 
 ## Phones and tablets
 
@@ -271,9 +304,8 @@ The page is one value, `Repository` in `scripts/Updater.cs`. To make a release:
    and the versions in `export_presets.cfg` (Android also needs a higher
    `version/code`), and run `./build_exes.ps1`.
 2. Make a release on GitHub with the tag `v` and that version, such as `v1.1.0`.
-3. Add the builds to it. The game finds its file by the end of the name:
-   `Windows.exe` (so rename `Smb2Godot.exe`, such as to `SMB2-Windows.exe`),
-   `Linux.x86_64`, `macOS.zip`, `Android.apk` and `iOS.ipa`. Never add a ROM.
+3. Run `python ../tools/make_release.py` and add everything in `build/release/`.
+   The game finds its file by the end of the name: `Windows.exe`, `Linux.x86_64`, `macOS.zip`, `Android.apk` and `iOS.ipa`. Never add a ROM.
    Windows and Linux install the update themselves. Android downloads it and asks whether
    to install it, macOS shows it in Finder, and iOS opens the page.
 
@@ -378,7 +410,6 @@ godot/
 ## Not done yet
 
 * Leaderboards.
-* Versions for anything but Windows.
 * Save states.
 
 ## Licensing and legal notes

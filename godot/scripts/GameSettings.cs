@@ -12,7 +12,7 @@ namespace Smb2Godot;
 /// </summary>
 public sealed class GameSettings
 {
-    private const string Path = "user://settings.cfg";
+    private static readonly string Path = DataFolder.At("settings.cfg");
     private const int Version = 4;
 
     public static readonly Vector2I[] Sizes = { new(256, 240), new(320, 240), new(426, 240), new(256, 240) };

@@ -65,7 +65,7 @@ public sealed class Updater
     public bool CanDownload => _release.Url != "" && _system is "Android" or "macOS";
     public bool OnMac => _system == "macOS";
 
-    private static string Folder => ProjectSettings.GlobalizePath("user://update");
+    private static string Folder => DataFolder.Full("update");
     private string Kept => Path.Combine(Folder, _release.File);
 
     public event Action Changed;

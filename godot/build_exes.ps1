@@ -36,6 +36,10 @@ try {
         $env:GODOT_ANDROID_KEYSTORE_RELEASE_PATH = $key
         $env:GODOT_ANDROID_KEYSTORE_RELEASE_USER = "smb2"
         $env:GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD = "android"
+
+        # The export starts this helper when it isn't running, and would then wait for it forever.
+        $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+        if (Test-Path $adb) { (Start-Process $adb "start-server" -WindowStyle Hidden -PassThru).WaitForExit(20000) | Out-Null }
     }
 
     foreach ($system in $For) {

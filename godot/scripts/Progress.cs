@@ -16,7 +16,7 @@ public sealed class Progress
 {
     public const int Slots = 3;
     public const string Recordings = "marathon_recordings";
-    private const string Root = "user://saves";
+    private static readonly string Root = DataFolder.At("saves");
 
     private static readonly string[] Kinds = { "story", "challenge", "egg_hunt", "marathon", "achievements" };
 
@@ -191,7 +191,7 @@ public sealed class Progress
         try
         {
             var from = ProjectSettings.GlobalizePath(Root);
-            var to = Path.Combine(ProjectSettings.GlobalizePath("user://backups"), "saves-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            var to = Path.Combine(DataFolder.Full("backups"), "saves-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(to);
 
             foreach (var file in Directory.Exists(from) ? Directory.GetFiles(from, "*", SearchOption.AllDirectories) : Array.Empty<string>())

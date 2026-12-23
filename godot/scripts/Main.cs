@@ -14,9 +14,9 @@ namespace Smb2Godot;
 public partial class Main : Node2D
 {
     private const double NesFrameTime = 1.0 / 60.0988;
-    public const string UserRom = "user://smb2.nes";
+    public static readonly string UserRom = DataFolder.At("smb2.nes");
     private const ulong LoadingTime = 12000; // microseconds in one frame
-    private const string PackFolder = "user://resource_packs";
+    private static readonly string PackFolder = DataFolder.At("resource_packs");
 
     // SMB2 work RAM
     private const ushort PlayerScreenY = 0x042B;
@@ -895,14 +895,7 @@ public partial class Main : Node2D
 
     private byte[] FindRom()
     {
-        var beside = Path.GetDirectoryName(OS.GetExecutablePath()) ?? "";
-
-        // On a Mac, the program is three folders deep in the app.
-        if (OS.GetName() == "macOS" && beside.EndsWith(".app/Contents/MacOS"))
-        {
-            beside = Path.GetFullPath(Path.Combine(beside, "../../.."));
-        }
-
+        var beside = DataFolder.Beside;
         var candidates = new List<string>();
 
         if (_dev.RomPath != null)
@@ -1598,7 +1591,7 @@ public partial class Main : Node2D
 
     private void SaveScreenshot()
     {
-        var folder = ProjectSettings.GlobalizePath("user://screenshots");
+        var folder = DataFolder.Full("screenshots");
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff") + ".png");
         _menu.ShowMessage(GetViewport().GetTexture().GetImage().SavePng(file) == Error.Ok ? "SCREENSHOT SAVED" : "SCREENSHOT FAILED");

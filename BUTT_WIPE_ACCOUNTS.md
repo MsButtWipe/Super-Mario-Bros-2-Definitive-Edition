@@ -96,4 +96,4 @@ For games where players import their own copy of the original. **Never send game
 
 # This game: Super Mario Bros 2
 
-Use the name `smb2`. Nothing for accounts was found here yet.
+Use the name `smb2`. Accounts, choosing what to save, other devices and the mods work here since 2026-12-23: `godot/scripts/Accounts.cs`, `CloudSaves.cs`, `ImportTransfer.cs` and `NearbyCopy.cs`.
