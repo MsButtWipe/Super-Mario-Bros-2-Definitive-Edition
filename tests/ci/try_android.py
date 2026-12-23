@@ -107,7 +107,13 @@ time.sleep(15)
 adb("logcat", "-c")
 
 start()
-wait("rom_screen", red_corner)
+if not wait("rom_screen", red_corner):
+    # Without the first screen, nothing after it can work: say why instead.
+    print("Running:", running() or "no")
+    log = adb("logcat", "-d", "-b", "all")
+    (OUT / "logcat.txt").write_text(log, encoding="utf-8")
+    print("\n".join(l[:260] for l in log.splitlines() if GAME in l or re.search(r" [EF] (godot|mono|DEBUG|AndroidRuntime|libc)|FATAL|lowmemory", l))[-9000:])
+    sys.exit(1)
 w, h, _ = screen()
 tap(w / 2, h * 0.565)
 if not wait("picker", lambda: "documentsui" in words()):
