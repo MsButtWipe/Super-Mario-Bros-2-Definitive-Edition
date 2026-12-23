@@ -55,6 +55,28 @@ public sealed class GameSettings
         ("mouse", "hide_idle", 0, 2),
         ("mouse", "hide_play", 1, 1),
         ("mouse", "confine", 0, 2),
+        ("touch", "show", 1, 2),
+        ("touch", "menus", 1, 1),
+        ("touch", "menu_side", 1, 2),
+        ("touch", "movement", 0, 2),
+        ("touch", "move_size", 2, 4),
+        ("touch", "button_size", 2, 4),
+        ("touch", "side", 0, 1),
+        ("touch", "swap", 0, 1),
+        ("touch", "run", 0, 2),
+        ("touch", "jump_area", 0, 1),
+        ("touch", "slide", 1, 1),
+        ("touch", "diagonals", 1, 2),
+        ("touch", "dead_zone", 1, 2),
+        ("touch", "reach", 1, 2),
+        ("touch", "visibility", 2, 4),
+        ("touch", "colour", 0, 4),
+        ("touch", "look", 0, 2),
+        ("touch", "labels", 0, 2),
+        ("touch", "fade", 0, 2),
+        ("touch", "vibration", 0, 2),
+        ("touch", "pause_button", 1, 1),
+        ("touch", "back_button", 1, 1),
 
         // Only in this game
         ("gameplay", "fast_forward", 0, 2),
@@ -121,6 +143,9 @@ public sealed class GameSettings
     public Vector2I WindowSize { get; private set; } = new(1278, 720);
     public List<string> ResourcePacks { get; } = new();
 
+    /// <summary>How far the player dragged each touch button from its normal place.</summary>
+    public Dictionary<string, Vector2> Moved { get; } = new();
+
     public int this[string name]
     {
         get => _values[name];
@@ -149,6 +174,7 @@ public sealed class GameSettings
         }
 
         Deadzone = 50;
+        Moved.Clear();
         ResetBindings(false);
         ResetBindings(true);
     }
@@ -489,6 +515,15 @@ public sealed class GameSettings
         config.SetValue("controller", "deadzone", Deadzone / 100.0);
         config.SetValue("visuals", "resource_packs", ResourcePacks.ToArray());
         config.SetValue("game", "save_slot", SaveSlot);
+
+        var moved = new Godot.Collections.Dictionary();
+
+        foreach (var (control, change) in Moved)
+        {
+            moved[control] = change;
+        }
+
+        config.SetValue("touch", "moved", moved);
         config.SetValue("online", "name", OnlineName);
         config.SetValue("online", "address", OnlineAddress);
         config.SetValue("online", "port", OnlinePort);
@@ -543,6 +578,14 @@ public sealed class GameSettings
 
         Deadzone = Math.Clamp((int)Math.Round(config.GetValue("controller", "deadzone", 0.5).AsDouble() * 100), 0, 100);
         ResourcePacks.AddRange(config.GetValue("visuals", "resource_packs", Array.Empty<string>()).AsStringArray());
+
+        foreach (var (control, change) in config.GetValue("touch", "moved", new Godot.Collections.Dictionary()).AsGodotDictionary())
+        {
+            if (change.VariantType == Variant.Type.Vector2 && change.AsVector2().IsFinite())
+            {
+                Moved[control.AsString()] = change.AsVector2();
+            }
+        }
 
         OnlineName = Online.Clean(config.GetValue("online", "name", OnlineName).AsString(), Online.NameLength);
         OnlineAddress = config.GetValue("online", "address", "").AsString();

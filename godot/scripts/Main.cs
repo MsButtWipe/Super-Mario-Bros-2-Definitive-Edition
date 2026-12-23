@@ -134,6 +134,8 @@ public partial class Main : Node2D
         return colors;
     }
 
+    public Touch TouchControls => _touch;
+
     /// <summary>The unmodified ROM, for verification.</summary>
     public byte[] OriginalRom => _originalRom;
 
@@ -153,6 +155,10 @@ public partial class Main : Node2D
         GetTree().QuitOnGoBack = false;
         _touch.Paused += PauseByTouch;
         _touch.WentBack += _menu.GoBack;
+        _touch.Chosen += _menu.ChooseByTouch;
+        _touch.Settings = _settings;
+        _touch.TestInsets = _dev.Insets;
+        _menu.MoveButtons += _touch.StartEditing;
         _touch.Chatted += () =>
         {
             _menu.OpenChat(true);
@@ -174,7 +180,9 @@ public partial class Main : Node2D
         _updates = new Updater(_dev.UpdateServer);
         _updates.Changed += _menu.RefreshUpdates;
 
-        _menu.Initialize(new NesFont(LoadChr(_originalRom)), _settings, this);
+        var font = new NesFont(LoadChr(_originalRom));
+        _touch.Font = font;
+        _menu.Initialize(font, _settings, this);
         _menu.PlayRun += StartRun;
         _menu.ShowStory += ShowStory;
         _menu.Leave += ReturnToTitle;
@@ -899,7 +907,14 @@ public partial class Main : Node2D
         }
 
 
-        _touch.Update(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, _menu.CanGoBack, _online.Connected);
+        _touch.Update(new Touch.Scene(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, !_menu.IsOpen && !_story && _screen == GameScreen.Level,
+            _menu.CanGoBack, _menu.HasBigButtons, _menu.ShowsTouch, _online.Connected), delta);
+        Touch.Player = _mode switch
+        {
+            PlayMode.Alone => 0,
+            PlayMode.Turns => _devices[_turn] == GameSettings.Keyboard ? 0 : -1,
+            _ => Array.IndexOf(_devices, GameSettings.Keyboard),
+        };
         ReadInput();
 
         // The title screen keeps running behind its menu; levels are paused.
@@ -1134,7 +1149,16 @@ public partial class Main : Node2D
         }
 
         UpdateScreenLook();
-        DrawTexture(_renderer.Texture, _origin);
+        var shift = _menu.AtTitle ? _menu.PageShift : 0;
+        DrawTexture(_renderer.Texture, _origin + new Vector2(shift, 0));
+
+        if (shift != 0)
+        {
+            // The title screen moves aside for the big buttons. Its edge fills the rest.
+            var size = _renderer.Texture.GetSize();
+            var edge = new Rect2(shift < 0 ? size.X - 1 : 0, 0, 1, size.Y);
+            DrawTextureRectRegion(_renderer.Texture, new Rect2(_origin + new Vector2(shift < 0 ? size.X + shift : 0, 0), new Vector2(Math.Abs(shift), size.Y)), edge);
+        }
     }
 
     // Smooth keeps every pixel sharp and only softens the edges between them,
@@ -1181,7 +1205,7 @@ public partial class Main : Node2D
             return;
         }
 
-        if (@event is InputEventMouse finger && _touch.Takes(finger, !_menu.IsOpen && !_story && _screen == GameScreen.Level))
+        if (@event is InputEventMouse finger && _touch.Takes(finger))
         {
             return;
         }
@@ -1264,7 +1288,15 @@ public partial class Main : Node2D
         }
         else if (what == NotificationWMGoBackRequest)
         {
-            if (_menu.IsOpen)
+            if (_touch.Editing)
+            {
+                _touch.StopEditing();
+            }
+            else if (_settings["touch/back_button"] == 0)
+            {
+                return;
+            }
+            else if (_menu.IsOpen)
             {
                 _menu.GoBack();
             }

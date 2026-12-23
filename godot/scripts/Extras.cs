@@ -31,6 +31,8 @@ public sealed class Extras
     private readonly Progress _progress;
     private int _level = -1;
 
+    public bool TouchRuns => _party.TouchRuns;
+
     public Extras(Nescafe.Console console, Smb2Code code, Party party, GameSettings settings, Progress progress, YoshiHunt hunt)
     {
         Ram = console.CpuMemory;

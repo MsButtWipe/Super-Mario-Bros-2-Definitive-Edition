@@ -16,7 +16,7 @@ public partial class Main
     private const double WheelUpTime = 0.2;
     private static readonly int[] StopDistances = { 6, 14, 30 };
     private static readonly double[] IdleTimes = { 0, 2, 5 };
-    private static readonly Color[] CursorColors = { Colors.White, new("f83800"), new("38b838"), new("f8b800"), new("5c94fc") };
+    public static readonly Color[] CursorColors = { Colors.White, new("f83800"), new("38b838"), new("f8b800"), new("5c94fc") };
 
     // X is the outline and o the filling. The first character is the point.
     private static readonly string[] ArrowCursor =

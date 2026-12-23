@@ -129,6 +129,9 @@ public sealed class Party
 
     public bool Active => Mode is PlayMode.Coop or PlayMode.Versus;
 
+    /// <summary>Whether the player moving now runs without holding the button, from the Touch settings.</summary>
+    public bool TouchRuns => Touch.Runs && Touch.Player == (Active ? _current : 0);
+
     /// <summary>A player reached the end of a level first.</summary>
     public event Action<int> Won;
 

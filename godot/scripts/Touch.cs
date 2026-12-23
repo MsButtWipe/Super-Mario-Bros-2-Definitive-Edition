@@ -6,19 +6,31 @@ using System.Linq;
 namespace Smb2Godot;
 
 /// <summary>
-/// On-screen buttons for phones and tablets: the ones of Super Mario Bros.
-/// Definitive Edition (TouchControls.gd), so change both together. Menus are tapped directly and only get a back button.
-/// Run with "-- --touch" to try them on a computer.
+/// On-screen buttons for phones and tablets, with the same settings as in
+/// Super Mario Bros. Definitive Edition (TouchControls.gd), so change both
+/// together. Run with "-- --touch" to try them on a computer.
 /// </summary>
 public partial class Touch : CanvasLayer
 {
-    private const string Pad = "pad", Jump = "A", Run = "B", Pause = "pause", Chat = "chat", Back = "back";
-    private const float PadRadius = 30;
-    private const float PadDeadzone = 7;
+    /// <summary>What is on the screen. Big buttons are menu entries that need no other controls.</summary>
+    public readonly record struct Scene(bool Shown, bool InMenu, bool InLevel, bool HasBack, bool BigButtons, bool Preview, bool Online);
 
-    private static readonly Color Fill = new(0, 0, 0, 0.3f);
-    private static readonly Color HeldFill = new(1, 1, 1, 0.45f);
-    private static readonly Color Line = new(1, 1, 1, 0.55f);
+    // These names are also in the settings file, for buttons that were moved.
+    private const string Pad = "dpad", Jump = "A", Run = "B", Pause = "pause", Chat = "chat", Back = "back";
+    private static readonly string[] All = { Pad, Jump, Run, Pause, Chat };
+
+    // What the choices in the settings stand for
+    private static readonly float[] Scales = { 0.7f, 0.85f, 1, 1.2f, 1.4f };
+    private static readonly float[] DeadZones = { 4, 7, 12 };
+    private static readonly float[] Diagonals = { 0.71f, 0.39f, 0.25f }; // over 0.71, no two directions fit at once
+    private static readonly float[] Reaches = { 1, 1.35f, 1.7f };
+    private static readonly float[] Strengths = { 0.2f, 0.4f, 0.6f, 0.8f, 1 };
+    private static readonly double[] FadeTimes = { 0, 2, 5 };
+    private const int Floating = 2;                // movement
+    private const int RunSwitch = 1, RunAlways = 2; // run
+    private const int Solid = 1, Outline = 2;      // look
+
+    private const int MenuHalf = 116; // half of the widest menu
 
     // As bits, the way the game stores a controller
     private static readonly (int Bit, Vector2 Way)[] Ways = { (8, Vector2.Up), (4, Vector2.Down), (2, Vector2.Left), (1, Vector2.Right) };
@@ -26,28 +38,51 @@ public partial class Touch : CanvasLayer
     public static readonly bool Phone = OS.HasFeature("mobile");
     public static readonly bool Wanted = Phone || Array.IndexOf(OS.GetCmdlineUserArgs(), "--touch") >= 0;
 
+    /// <summary>iPhones and iPads have no back button or gesture.</summary>
+    public static readonly bool SystemBack = OS.GetName() != "iOS";
+
     /// <summary>What the fingers hold, as the bits of a controller.</summary>
     public static int Held { get; private set; }
+
+    /// <summary>Whether the character runs without holding B, and which player uses the screen (-1 is nobody).</summary>
+    public static bool Runs { get; private set; }
+    public static int Player { get; set; }
 
     // Which button each finger is on
     private readonly Dictionary<int, string> _fingers = new();
     private readonly Control _pad = new();
+    private Scene _scene;
     private int _way;
-    private bool _inMenu;
-    private bool _hasBack;
+    private Vector2 _stick;     // where the finger on the stick is, from its middle
+    private Vector2? _floating; // where the floating stick appeared
+    private bool _runs;
     private bool _controller;
-    private bool _online;
-    private float _left, _right;
+    private bool _mouseTaken;
+    private double _idle;
+
+    public GameSettings Settings { get; set; }
+    public NesFont Font { get; set; }
+
+    /// <summary>The player is dragging the buttons to new places.</summary>
+    public bool Editing { get; private set; }
+
+    /// <summary>Room that a camera or round corners take on the left (X) and right (Y).</summary>
+    public Vector2 Insets { get; private set; }
+
+    /// <summary>For testing: insets without a phone.</summary>
+    public Vector2? TestInsets { get; set; }
 
     public event Action Paused;
     public event Action WentBack;
     public event Action Chatted;
+    public event Action<bool> Chosen; // A (true) or B in a menu
 
     public override void _Ready()
     {
         Layer = 20;
         _pad.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _pad.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _pad.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         _pad.Draw += DrawControls;
         AddChild(_pad);
         Visible = false;
@@ -55,25 +90,57 @@ public partial class Touch : CanvasLayer
 
     public override void _ExitTree() => ReleaseAll();
 
-    /// <summary>Called every frame with what is on the screen.</summary>
-    public void Update(bool shown, bool inMenu, bool hasBack, bool online)
-    {
-        shown &= Wanted && !_controller && (!inMenu || hasBack);
+    private int Option(string key) => Settings["touch/" + key];
 
-        if (shown != Visible || inMenu != _inMenu)
+    /// <summary>Whether pausing needs a button on the screen.</summary>
+    private bool NeedsPause => !SystemBack || Option("back_button") == 0;
+
+    /// <summary>Called every frame with what is on the screen.</summary>
+    public void Update(Scene scene, double delta)
+    {
+        var controller = _controller || Input.GetConnectedJoypads().Count > 0;
+        var shown = Wanted && (Editing || (scene.Shown
+            && (scene.InMenu || Option("show") != 0 || NeedsPause)
+            && (Option("show") == 2 || !controller)));
+
+        if (shown != Visible || scene.InMenu != _scene.InMenu || scene.BigButtons != _scene.BigButtons)
         {
             ReleaseAll();
         }
 
-        (Visible, _inMenu, _hasBack, _online) = (shown, inMenu, hasBack, online);
+        (Visible, _scene) = (shown, scene);
+        Insets = FindInsets();
 
-        // Not under the camera or the round corners
-        var window = DisplayServer.WindowGetSize();
-        var safe = Phone ? DisplayServer.GetDisplaySafeArea() : new Rect2I(Vector2I.Zero, window);
-        var scale = window.X > 0 ? _pad.Size.X / window.X : 0;
-        _left = Math.Clamp(safe.Position.X * scale, 0, 40);
-        _right = Math.Clamp((window.X - safe.End.X) * scale, 0, 40);
+        _idle += delta;
+        var fade = FadeTimes[Option("fade")];
+        var faded = fade > 0 && _idle > fade && _fingers.Count == 0 && !Editing && scene.InLevel;
+        _pad.Modulate = new Color(1, 1, 1, Mathf.MoveToward(_pad.Modulate.A, faded ? 0 : 1, (float)delta * (faded ? 2 : 10)));
+
+        // Only the running, so nothing gets thrown by itself
+        Runs = shown && scene.InLevel && (Option("run") == RunAlways || (Option("run") == RunSwitch && _runs));
         _pad.QueueRedraw();
+    }
+
+    private Vector2 FindInsets()
+    {
+        if (TestInsets is { } test)
+        {
+            return test;
+        }
+
+        var window = DisplayServer.WindowGetSize();
+
+        if (!Phone || window.X <= 0 || _pad.Size.X <= 0)
+        {
+            return Vector2.Zero;
+        }
+
+        var safe = DisplayServer.GetDisplaySafeArea();
+        var scale = Math.Min(window.X / _pad.Size.X, window.Y / _pad.Size.Y);
+        var border = (window.X - (_pad.Size.X * scale)) / 2; // beside a picture that doesn't fill the screen
+        return new Vector2(
+            Math.Clamp(MathF.Round((safe.Position.X - border) / scale), 0, 60),
+            Math.Clamp(MathF.Round((window.X - safe.End.X - border) / scale), 0, 60));
     }
 
     public override void _Notification(int what)
@@ -84,52 +151,193 @@ public partial class Touch : CanvasLayer
         }
     }
 
+    // --- Where everything is -------------------------------------------------
+
+    private float ScaleOf(string control) => Scales[Option(control == Pad ? "move_size" : "button_size")];
+
+    private float Radius(string control) => control switch
+    {
+        Back => 16,
+        Pad => 30 * ScaleOf(control),
+        Jump or Run => 18 * ScaleOf(control),
+        _ => 9 * ScaleOf(control),
+    };
+
     private Vector2 Center(string control)
     {
-        var area = _pad.Size;
-        return control switch
+        if (control == Pad && _floating is { } place)
         {
-            Pad => new Vector2(_left + 42, area.Y - 44),
-            Jump => new Vector2(area.X - _right - 26, area.Y - 52),
-            Run => new Vector2(area.X - _right - 64, area.Y - 32),
-            Back => new Vector2(_left + 18, 18),
-            Chat => new Vector2(area.X - _right - 42, 14),
-            _ => new Vector2(area.X - _right - 16, 14),
+            return place;
+        }
+
+        var area = _pad.Size;
+        var size = ScaleOf(control);
+        var mirrored = Option("side") == 1;
+
+        if (control == Back)
+        {
+            // Always in the same corner, opposite the pause button
+            return new Vector2(mirrored ? area.X - 22 - Insets.Y : 22 + Insets.X, 20);
+        }
+
+        var swapped = Option("swap") == 1;
+        var at = control switch
+        {
+            Pad => new Vector2(12 + (30 * size), area.Y - 14 - (30 * size)),
+            Jump or Run when control == Jump != swapped => new Vector2(area.X - 8 - (18 * size), area.Y - 34 - (18 * size)),
+            Jump or Run => new Vector2(area.X - 8 - (56 * size), area.Y - 14 - (18 * size)),
+            Chat => new Vector2(area.X - 7 - (35 * size), 5 + (9 * size)),
+            _ => new Vector2(area.X - 7 - (9 * size), 5 + (9 * size)),
         };
+
+        at += Settings.Moved.GetValueOrDefault(control);
+        at.X = mirrored ? area.X - at.X : at.X;
+
+        // Beside the camera, whichever side the control ended up on
+        at.X += at.X < area.X / 2 ? Insets.X : -Insets.Y;
+        return Inside(at, control);
     }
 
-    private static float Radius(string control) => control switch { Pad => PadRadius, Jump or Run => 18, Back => 12, _ => 9 };
+    private Vector2 Inside(Vector2 at, string control)
+    {
+        var edge = Vector2.One * Radius(control);
+        return at.Clamp(edge, (_pad.Size - edge).Max(edge));
+    }
 
-    private IEnumerable<string> Shown => _inMenu ? (_hasBack ? new[] { Back } : Array.Empty<string>()) : _online ? new[] { Pad, Jump, Run, Pause, Chat } : new[] { Pad, Jump, Run, Pause };
+    /// <summary>How much of a top corner the pause and chat buttons take, so that numbers can go below them.</summary>
+    public int CoveredTop(bool left)
+    {
+        if (!Visible || _scene.InMenu)
+        {
+            return 0;
+        }
 
-    private string At(Vector2 point) =>
-        Visible ? Shown.FirstOrDefault(c => point.DistanceTo(Center(c)) <= Radius(c) * 1.35f) : null;
+        var covered = Shown.Where(c => c is Pause or Chat).Select(c => (At: Center(c), Radius: Radius(c)))
+            .Where(c => c.At.X < _pad.Size.X / 2 == left && c.At.Y - c.Radius < 20 && Math.Min(c.At.X, _pad.Size.X - c.At.X) < 100)
+            .Select(c => c.At.Y + c.Radius - 6);
+        return (int)covered.Append(0).Max();
+    }
 
-    /// <summary>A finger also counts as a mouse. That one is not for the game when it is on a button, or plays a level.</summary>
-    public bool Takes(InputEventMouse mouse, bool playing) =>
-        Wanted && mouse.Device == (int)InputEvent.DeviceIdEmulation && (playing || At(mouse.Position) != null);
+    /// <summary>On a narrow picture the buttons would cover the menu, which can be tapped anyway.</summary>
+    private bool Crowded => new[] { Pad, Jump, Run }.Any(c => Math.Abs(Center(c).X - (_pad.Size.X / 2)) < MenuHalf + Radius(c));
+
+    private IEnumerable<string> Shown
+    {
+        get
+        {
+            if (Editing)
+            {
+                return All;
+            }
+
+            if (_scene.InMenu)
+            {
+                // Every menu but the first has a back button, whatever else is on the screen.
+                var back = _scene.HasBack ? new[] { Back } : Array.Empty<string>();
+
+                if (_scene.BigButtons || Option("show") == 0 || (!_scene.Preview && (Option("menus") == 0 || Crowded)))
+                {
+                    return back;
+                }
+
+                return new[] { Pad, Jump, Run }.Concat(_scene.Preview && HasPause ? new[] { Pause } : Array.Empty<string>()).Concat(back);
+            }
+
+            return Option("show") == 0 ? new[] { Pause } : All.Where(c => c switch { Pause => HasPause, Chat => _scene.Online, _ => true });
+        }
+    }
+
+    private bool HasPause => Option("pause_button") == 1 || NeedsPause;
+
+    /// <summary>The nearest control within reach, as large touch areas can overlap.</summary>
+    private string At(Vector2 point)
+    {
+        if (!Visible)
+        {
+            return null;
+        }
+
+        var reach = Reaches[Option("reach")];
+        var found = Shown.Select(c => (Control: c, Distance: point.DistanceTo(Center(c)) / Radius(c)))
+            .Where(c => c.Distance <= reach).OrderBy(c => c.Distance).FirstOrDefault().Control;
+
+        if (_scene.InMenu && !Editing && found is not (null or Back) && Math.Abs(point.X - (_pad.Size.X / 2)) < MenuHalf)
+        {
+            return null; // the menu underneath
+        }
+
+        if (found != null || Editing || Option("show") == 0 || !_scene.InLevel)
+        {
+            return found;
+        }
+
+        if (point.X < _pad.Size.X / 2 == (Option("side") == 0))
+        {
+            return Option("movement") == Floating ? Pad : null;
+        }
+
+        return Option("jump_area") == 1 ? Jump : null;
+    }
+
+    // --- Fingers -------------------------------------------------------------
+
+    /// <summary>
+    /// The first finger also counts as a mouse, and that comes before the touch
+    /// itself. It is not for the game when it is on a button, or plays a level.
+    /// </summary>
+    public bool Takes(InputEventMouse mouse)
+    {
+        if (!Wanted || mouse.Device != (int)InputEvent.DeviceIdEmulation)
+        {
+            return false;
+        }
+
+        if (mouse is InputEventMouseButton { Pressed: true })
+        {
+            _mouseTaken = At(mouse.Position) != null;
+        }
+
+        return _mouseTaken || _scene.InLevel;
+    }
 
     public override void _Input(InputEvent @event)
     {
+        if (!Wanted || Settings == null)
+        {
+            return;
+        }
+
+        if (@event is InputEventScreenTouch or InputEventScreenDrag)
+        {
+            _idle = 0;
+        }
+
+        if (Editing)
+        {
+            Edit(@event);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         switch (@event)
         {
             case InputEventJoypadButton { Pressed: true }:
                 _controller = true;
                 break;
 
-            case InputEventScreenTouch touch:
+            case InputEventScreenTouch { Pressed: true } touch:
                 _controller = false;
 
-                if (!touch.Pressed)
+                // Two fingers can't share the D-pad.
+                if (At(touch.Position) is { } control && !(control == Pad && _fingers.ContainsValue(Pad)))
                 {
-                    Release(touch.Index);
-                }
-                else if (At(touch.Position) is { } control)
-                {
-                    _fingers[touch.Index] = control;
-                    Press(control, touch.Position);
+                    Press(touch.Index, control, touch.Position);
                 }
 
+                break;
+
+            case InputEventScreenTouch touch:
+                Release(touch.Index);
                 break;
 
             case InputEventScreenDrag drag when _fingers.TryGetValue(drag.Index, out var held):
@@ -137,35 +345,75 @@ public partial class Touch : CanvasLayer
                 {
                     Steer(drag.Position);
                 }
-                else if (At(drag.Position) is Jump or Run && held is Jump or Run)
+                else if (held is Jump or Run && Option("slide") == 1)
                 {
-                    // A thumb can roll from one button to the other.
-                    _fingers[drag.Index] = At(drag.Position);
-                    Refresh();
+                    Slide(drag.Index, drag.Position);
                 }
 
                 break;
         }
     }
 
-    private void Press(string control, Vector2 point)
+    private void Press(int finger, string control, Vector2 point)
     {
+        _fingers[finger] = control;
+
+        if (Option("vibration") is var strength and > 0)
+        {
+            Input.VibrateHandheld(strength == 1 ? 15 : 35, strength == 1 ? 0.3f : 1);
+        }
+
         switch (control)
         {
-            case Pad: Steer(point); break;
-            case Pause: Paused?.Invoke(); break;
+            case Pad:
+                if (Option("movement") == Floating && _scene.InLevel)
+                {
+                    _floating = Inside(point, Pad);
+                }
+
+                Steer(point);
+                break;
+
             case Back: WentBack?.Invoke(); break;
-            case Chat: Chatted?.Invoke(); break;
-            default: Refresh(); break;
+            case Pause when !_scene.InMenu: Paused?.Invoke(); break;
+            case Chat when !_scene.InMenu: Chatted?.Invoke(); break;
+            case Jump or Run when _scene.InMenu: Chosen?.Invoke(control == Jump); break;
+
+            case Jump or Run:
+                _runs ^= control == Run && _scene.InLevel;
+                Refresh();
+                break;
+        }
+    }
+
+    /// <summary>Lets a thumb roll between A and B without lifting. Only the buttons themselves, or half the screen would count as A.</summary>
+    private void Slide(int finger, Vector2 point)
+    {
+        var reach = Reaches[Option("reach")];
+        var to = new[] { Jump, Run }.Select(c => (Control: c, Distance: point.DistanceTo(Center(c)) / Radius(c)))
+            .Where(c => c.Distance <= reach).OrderBy(c => c.Distance).FirstOrDefault().Control;
+
+        if (to != null && to != _fingers[finger])
+        {
+            Press(finger, to, point);
         }
     }
 
     private void Steer(Vector2 point)
     {
         var offset = point - Center(Pad);
+        var furthest = Radius(Pad) * 1.3f;
 
-        // Within about 67 degrees of a direction, so between two it presses both.
-        _way = offset.Length() <= PadDeadzone ? 0 : Ways.Where(w => offset.Normalized().Dot(w.Way) > 0.39f).Sum(w => w.Bit);
+        // A floating stick comes along when the thumb goes too far.
+        if (_floating != null && offset.Length() > furthest)
+        {
+            _floating = point - offset.LimitLength(furthest);
+            offset = offset.LimitLength(furthest);
+        }
+
+        _stick = offset;
+        _way = offset.Length() <= DeadZones[Option("dead_zone")] * ScaleOf(Pad)
+            ? 0 : Ways.Where(w => offset.Normalized().Dot(w.Way) > Diagonals[Option("diagonals")]).Sum(w => w.Bit);
         Refresh();
     }
 
@@ -174,6 +422,7 @@ public partial class Touch : CanvasLayer
         if (_fingers.Remove(finger, out var control) && control == Pad)
         {
             _way = 0;
+            _floating = null;
         }
 
         Refresh();
@@ -182,6 +431,7 @@ public partial class Touch : CanvasLayer
     private void ReleaseAll()
     {
         _fingers.Clear();
+        _floating = null;
         _way = 0;
         Held = 0;
     }
@@ -191,43 +441,149 @@ public partial class Touch : CanvasLayer
         Held = _way | (_fingers.ContainsValue(Jump) ? 0x80 : 0) | (_fingers.ContainsValue(Run) ? 0x40 : 0);
     }
 
+    // --- Moving the buttons --------------------------------------------------
+
+    public void StartEditing()
+    {
+        ReleaseAll();
+        Editing = true;
+    }
+
+    public void StopEditing()
+    {
+        _fingers.Clear();
+        Editing = false;
+        Settings.Save();
+    }
+
+    /// <summary>The two choices in the middle: done, and back to the normal places.</summary>
+    private Rect2 EditChoice(int index) => new((_pad.Size / 2).Floor() + new Vector2(-62 + (64 * index), 4), new Vector2(60, 24));
+
+    private void Edit(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventScreenTouch { Pressed: true } touch when EditChoice(0).HasPoint(touch.Position):
+            case InputEventKey { Pressed: true, Echo: false }:
+            case InputEventJoypadButton { Pressed: true }:
+                StopEditing();
+                break;
+
+            case InputEventScreenTouch { Pressed: true } touch when EditChoice(1).HasPoint(touch.Position):
+                Settings.Moved.Clear();
+                break;
+
+            case InputEventScreenTouch { Pressed: true } touch when At(touch.Position) is { } control:
+                _fingers[touch.Index] = control;
+                break;
+
+            case InputEventScreenTouch { Pressed: false } touch:
+                _fingers.Remove(touch.Index);
+                break;
+
+            case InputEventScreenDrag drag when _fingers.TryGetValue(drag.Index, out var held):
+                var before = Center(held);
+                var change = Inside(before + drag.Relative, held) - before;
+                change.X = Option("side") == 1 ? -change.X : change.X;
+                Settings.Moved[held] = Settings.Moved.GetValueOrDefault(held) + change;
+                break;
+        }
+    }
+
+    // --- Drawing -------------------------------------------------------------
+
     private void DrawControls()
     {
+        if (Font == null)
+        {
+            return;
+        }
+
+        if (Editing)
+        {
+            _pad.DrawRect(new Rect2(Vector2.Zero, _pad.Size), new Color(0, 0, 0, 0.75f));
+            _pad.DrawRect(new Rect2((_pad.Size / 2).Floor() + new Vector2(-84, -34), new Vector2(168, 68)), Colors.Black);
+            Write("DRAG THE BUTTONS", new Vector2(_pad.Size.X / 2, (_pad.Size.Y / 2) - 24), 1, Colors.White);
+            Write("WHERE YOU WANT THEM", new Vector2(_pad.Size.X / 2, (_pad.Size.Y / 2) - 12), 1, Colors.White);
+
+            for (var i = 0; i < 2; i++)
+            {
+                _pad.DrawRect(EditChoice(i), Colors.White);
+                _pad.DrawRect(EditChoice(i).Grow(-1), Colors.Black);
+                Write(i == 0 ? "DONE" : "RESET", EditChoice(i).GetCenter(), 1, Colors.White);
+            }
+        }
+
+        var strength = Strengths[Option("visibility")];
+        var color = Main.CursorColors[Option("colour")];
+        var look = Option("look");
+        var line = new Color(color, strength);
+        var fill = look switch { Solid => new Color(color, strength * 0.8f), Outline => Colors.Transparent, _ => new Color(0, 0, 0, strength * 0.5f) };
+        var heldFill = look == Solid ? new Color(color.Darkened(0.4f), strength) : new Color(color, strength * 0.75f);
+        var mark = look == Solid ? new Color(0, 0, 0, strength) : line; // on top of a filled button
+
         foreach (var control in Shown)
         {
             var (at, radius) = (Center(control), Radius(control));
-            _pad.DrawCircle(at, radius, control != Pad && _fingers.ContainsValue(control) ? HeldFill : Fill);
-            _pad.DrawArc(at, radius, 0, MathF.Tau, 32, Line, 1);
+            var held = _fingers.ContainsValue(control);
+
+            if (control == Back)
+            {
+                var clear = new Color(color, Math.Max(strength, 0.8f));
+                _pad.DrawCircle(at, radius, held ? new Color(color, 0.6f) : new Color(0, 0, 0, 0.6f));
+                _pad.DrawArc(at, radius, 0, MathF.Tau, 32, clear, 1);
+                _pad.DrawColoredPolygon(new[] { at + new Vector2(-8, 0), at + new Vector2(4, -7), at + new Vector2(4, 7) }, clear);
+                continue;
+            }
+
+            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && _runs));
+            _pad.DrawCircle(at, radius, on ? heldFill : fill);
+            _pad.DrawArc(at, radius, 0, MathF.Tau, 32, line, 1);
+            var size = ScaleOf(control);
 
             switch (control)
             {
-                case Pad:
+                case Pad when Option("movement") == 0:
                     foreach (var (bit, way) in Ways)
                     {
-                        var side = way.Orthogonal() * 6;
-                        _pad.DrawColoredPolygon(new[] { at + (way * 25), at + (way * 14) + side, at + (way * 14) - side }, (_way & bit) != 0 ? Colors.White : Line);
+                        var side = way.Orthogonal() * 6 * size;
+                        _pad.DrawColoredPolygon(new[] { at + (way * 25 * size), at + (way * 14 * size) + side, at + (way * 14 * size) - side },
+                            (_way & bit) == 0 ? mark : look == Solid ? Colors.White : color);
                     }
 
                     break;
 
+                case Pad:
+                    _pad.DrawCircle(at + (held ? _stick.LimitLength(radius * 0.6f) : Vector2.Zero), 13 * size, held ? heldFill : mark);
+                    break;
+
                 case Pause:
-                    _pad.DrawRect(new Rect2(at + new Vector2(-3, -4), new Vector2(2, 8)), Line);
-                    _pad.DrawRect(new Rect2(at + new Vector2(1, -4), new Vector2(2, 8)), Line);
+                    _pad.DrawRect(new Rect2(at + (new Vector2(-3, -4) * size), new Vector2(2, 8) * size), mark);
+                    _pad.DrawRect(new Rect2(at + (new Vector2(1, -4) * size), new Vector2(2, 8) * size), mark);
                     break;
 
                 case Chat:
-                    _pad.DrawRect(new Rect2(at + new Vector2(-5, -4), new Vector2(10, 6)), Line);
-                    _pad.DrawColoredPolygon(new[] { at + new Vector2(-3, 2), at + new Vector2(1, 2), at + new Vector2(-3, 5) }, Line);
-                    break;
-
-                case Back:
-                    _pad.DrawColoredPolygon(new[] { at + new Vector2(-6, 0), at + new Vector2(3, -6), at + new Vector2(3, 6) }, Line);
+                    _pad.DrawRect(new Rect2(at + (new Vector2(-5, -4) * size), new Vector2(10, 6) * size), mark);
+                    _pad.DrawColoredPolygon(new[] { at + (new Vector2(-3, 2) * size), at + (new Vector2(1, 2) * size), at + (new Vector2(-3, 5) * size) }, mark);
                     break;
 
                 default:
-                    _pad.DrawString(ThemeDB.FallbackFont, at + new Vector2(-8, 6), control, HorizontalAlignment.Center, 16, 16, Line);
+                    switch (Option("labels"))
+                    {
+                        case 0: Write(control, at, 2 * size, mark); break;
+                        case 1: Write(control == Jump ? "JUMP" : "RUN", at, Math.Min(1, (radius - 1) / 16), mark); break;
+                    }
+
                     break;
             }
         }
+    }
+
+    private void Write(string text, Vector2 middle, float size, Color color)
+    {
+        // The letters leave the right and bottom edge of their squares empty.
+        _pad.DrawSetTransform((middle - (new Vector2(Font.TextWidth(text) - 1, 7) * size / 2)).Round(), 0, Vector2.One * size);
+        Font.Draw(_pad, text, Vector2.Zero, color);
+        _pad.DrawSetTransform(Vector2.Zero);
     }
 }

@@ -90,7 +90,14 @@ print(adb("install", "-r", "godot/build/android/SMB2-Android.apk", seconds=180))
 adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("push", "/tmp/test.nes", "/sdcard/Download/test.nes")
-time.sleep(20)  # the phone itself is still busy starting
+
+# During its own first setup, the phone installs its theme. Android then starts every open
+# app again, which a real phone does not do while playing. So wait until that has happened.
+end = time.time() + 150
+while time.time() < end and "Config changes=80000000" not in adb("logcat", "-d", "-s", "ActivityTaskManager:I"):
+    time.sleep(3)
+print(f"The phone was ready with {end - time.time():.0f} seconds left")
+time.sleep(15)
 adb("logcat", "-c")
 
 start()
@@ -106,10 +113,17 @@ wait("title", stripes)
 first = running()
 
 # The menu is drawn by the game, so Android can't read its words: see the pictures
+# SETTINGS is the third big button on the right.
 w, h, _ = screen()
-tap(w / 2, h * 0.534)
+tap(w * 0.3, h * 0.4)  # opens the menu, if it isn't yet
+time.sleep(4)
+tap(w - 0.45 * h, h * 0.545)
 time.sleep(4)
 screen("tapped_settings")
+# Hold the D-pad down, and press A
+adb("shell", "input", "swipe", *(str(int(v)) for v in (0.29 * h, 0.9 * h, 0.29 * h, 0.91 * h, 900)))
+time.sleep(2)
+screen("held_down")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 time.sleep(4)
 screen("back")

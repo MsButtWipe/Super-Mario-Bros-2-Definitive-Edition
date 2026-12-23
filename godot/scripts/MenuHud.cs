@@ -27,7 +27,7 @@ public partial class MenuOverlay
         }
 
         var run = _main.Run;
-        var y = view.Position.Y + 8 + (_settings["video/show_fps"] == 1 ? 11 : 0) + (_main.ShowsPauseButton ? 18 : 0);
+        var y = view.Position.Y + 8 + (_settings["video/show_fps"] == 1 ? 11 : 0) + (_main.ShowsPauseButton ? 18 : _main.TouchControls.CoveredTop(false));
 
         void Right(string text, Color color)
         {
@@ -70,7 +70,7 @@ public partial class MenuOverlay
 
         if (_settings["visuals/extra_hud"] == 1)
         {
-            var left = view.Position + new Vector2(8, 8);
+            var left = view.Position + new Vector2(8, 8 + _main.TouchControls.CoveredTop(true));
             DrawText($"LIVES {Math.Max(0, ram.Read(0x04ED) - 1)}", left, TextColor);
             DrawText($"COINS {ram.Read(0x062B)}", left + new Vector2(0, 10), TextColor);
             DrawText($"CHERRIES {ram.Read(0x062A)}", left + new Vector2(0, 20), TextColor);

@@ -228,9 +228,14 @@ folder in the Files app. The parts of All-Stars and Advance are in the game.
 
 ## Phones and tablets
 
-`scripts/Touch.cs` draws the buttons and hides them when a controller is used.
-Menus are tapped, and long lists dragged. The picture fills the screen. The
-Mouse section and the settings about windows are left out.
+The Touch section takes the place of Mouse in the settings, with the options
+from `SETTINGS_STANDARD.md`. `scripts/Touch.cs` draws the buttons and follows the
+fingers, and `scripts/MenuTouch.cs` puts the entries of a menu on one side as big
+buttons. Both work as in Super Mario Bros. Definitive Edition, except that the
+buttons stay away from a menu they would cover on a narrow screen.
+
+Long lists can be dragged, and every menu but the first has a back button. The
+picture fills the screen, and the settings about windows are left out.
 
 ## Trying it on other systems
 
@@ -288,6 +293,7 @@ range (`700-800:Right` holds the key):
 * `--account-server URL` - use a test server for accounts.
 * `--update-server URL` - use a pretend GitHub for updates.
 * `--touch` - show the buttons for phones.
+* `--notch LEFT,RIGHT` - room for a camera, as on a phone.
 * `--finger F[-F2]:X,Y[,X2,Y2]` - touch the screen, maybe dragging.
 * `--map F:NAME` - save a picture of the whole area.
 * `--watch` - print where enemies appear and go, and where the players are.
@@ -320,6 +326,7 @@ godot/
 │   ├── Progress.cs        # save files
 │   ├── Accounts.cs        # Butt Wipe Accounts
 │   ├── Touch.cs           # buttons on the screen, for phones
+│   ├── MenuTouch.cs       # menus with big buttons, for phones
 │   ├── Updater.cs         # looks for new versions and installs them
 │   ├── ChallengeSource.cs # where scores, Ace Coins and eggs come in
 │   ├── Comfort.cs         # gameplay and difficulty settings

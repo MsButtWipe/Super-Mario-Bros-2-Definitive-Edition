@@ -1,5 +1,6 @@
 using Nescafe;
 using System;
+using System.Linq;
 
 namespace Smb2Godot;
 
@@ -121,6 +122,7 @@ public sealed partial class StyleRenderer
         if (picture.Pieces != null)
         {
             DrawPieces(picture);
+            FillSides(picture);
             DrawText(picture);
             return true;
         }
@@ -202,6 +204,28 @@ public sealed partial class StyleRenderer
 
                 _pixels[at] = rgb;
                 _content[at] = below ? Light : Level;
+            }
+        }
+    }
+
+    /// <summary>The pictures are as wide as 16:9. On a wider screen, such as a phone's, their sides are mirrored outwards.</summary>
+    private void FillSides(StylePack.Picture picture)
+    {
+        var from = Math.Max(0, _nesLeft + picture.Pieces.Min(p => p.X));
+        var to = Math.Min(_width, _nesLeft + picture.Pieces.Max(p => p.X) + 8);
+
+        for (var y = 0; y < 240; y++)
+        {
+            var line = _pixels.AsSpan(y * _width, _width);
+
+            for (var x = from - 1; x >= 0; x--)
+            {
+                line[x] = line[Math.Min((2 * from) - 1 - x, to - 1)];
+            }
+
+            for (var x = to; x < _width; x++)
+            {
+                line[x] = line[Math.Max((2 * to) - 1 - x, from)];
             }
         }
     }

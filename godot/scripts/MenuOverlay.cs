@@ -51,10 +51,11 @@ public partial class MenuOverlay : Node2D
     private static readonly string[] TabNames = new[]
     {
         "VIDEO", "AUDIO", "VISUALS", "RESOURCE PACKS", "GAMEPLAY",
-        "DIFFICULTY", "KEYBOARD", "CONTROLLER", "MOUSE", "DATA",
-    }.Where(t => !Touch.Phone || t != "MOUSE").ToArray();
+        "DIFFICULTY", "KEYBOARD", "CONTROLLER", Touch.Wanted ? "TOUCH" : "MOUSE", "DATA",
+    };
 
     private static readonly string[] OnOff = { "OFF", "ON" };
+    private static readonly string[] TouchSizes = { "TINY", "SMALL", "NORMAL", "LARGE", "HUGE" };
 
     private static readonly string[] RomHashes =
     {
@@ -563,6 +564,12 @@ public partial class MenuOverlay : Node2D
             _items.RemoveAll(i => i.Label is "MODE" or "WHEN NOT FOCUSED" or "PAUSE UNFOCUSED" or "OPEN DATA FOLDER"
                 || (i.Label == "OPEN FOLDER" && TabNames[_tab] == "RESOURCE PACKS"));
         }
+
+        if (!Touch.SystemBack)
+        {
+            // Only Android has a back button or gesture, so elsewhere the pause button has to stay.
+            _items.RemoveAll(i => i.Label is "PAUSE BUTTON" or "BACK GESTURE");
+        }
     }
 
     private List<MenuItem> TabItems()
@@ -652,6 +659,32 @@ public partial class MenuOverlay : Node2D
                 Choice("HIDE WHEN STILL", "mouse/hide_idle", "", new[] { "NEVER", "2 SECONDS", "5 SECONDS" }),
                 Choice("HIDE IN LEVELS", "mouse/hide_play", "UNLESS YOU PLAY WITH IT", OnOff),
                 Choice("KEEP IN WINDOW", "mouse/confine", "", new[] { "NEVER", "FULL SCREEN", "ALWAYS" }),
+            },
+            "TOUCH" => new List<MenuItem>
+            {
+                Choice("BUTTONS", "touch/show", "ON THE SCREEN", new[] { "OFF", "WITHOUT CONTROLLER", "ALWAYS" }),
+                Choice("SHOW IN MENUS", "touch/menus", "MENUS CAN ALSO BE TAPPED", OnOff),
+                Choice("MENU LAYOUT", "touch/menu_side", "WHERE THE BIG BUTTONS ARE", new[] { "CENTRE", "BUTTONS RIGHT", "BUTTONS LEFT" }),
+                Choice("MOVEMENT", "touch/movement", "", new[] { "D-PAD", "STICK", "FLOATING STICK" }),
+                Choice("MOVEMENT SIZE", "touch/move_size", "", TouchSizes),
+                Choice("BUTTON SIZE", "touch/button_size", "", TouchSizes),
+                Choice("LAYOUT", "touch/side", "WHICH HAND PRESSES A AND B", new[] { "RIGHT-HANDED", "LEFT-HANDED" }),
+                Choice("SWAP A AND B", "touch/swap", "", OnOff),
+                Choice("RUN", "touch/run", "B STILL THROWS", new[] { "HOLD", "TAP ON OR OFF", "ALWAYS" }),
+                Choice("JUMP BY TAPPING", "touch/jump_area", "OR HALF OF THE SCREEN", new[] { "THE BUTTON", "HALF" }),
+                Choice("SLIDE A TO B", "touch/slide", "WITHOUT LIFTING YOUR THUMB", OnOff),
+                Choice("DIAGONALS", "touch/diagonals", "TWO DIRECTIONS AT ONCE", new[] { "OFF", "NORMAL", "EASY" }),
+                Choice("DEAD ZONE", "touch/dead_zone", "MIDDLE THAT DOES NOTHING", new[] { "SMALL", "NORMAL", "LARGE" }),
+                Choice("TOUCH AREA", "touch/reach", "AROUND EACH BUTTON", new[] { "SMALL", "NORMAL", "LARGE" }),
+                Choice("VISIBILITY", "touch/visibility", "", new[] { "20%", "40%", "60%", "80%", "100%" }),
+                Choice("COLOUR", "touch/colour", "", new[] { "WHITE", "RED", "GREEN", "YELLOW", "BLUE" }),
+                Choice("STYLE", "touch/look", "", new[] { "GLASS", "SOLID", "OUTLINE" }),
+                Choice("LABELS", "touch/labels", "", new[] { "A AND B", "JUMP AND RUN", "NONE" }),
+                Choice("FADE WHEN UNUSED", "touch/fade", "IN LEVELS", new[] { "NEVER", "2 SECONDS", "5 SECONDS" }),
+                Choice("VIBRATION", "touch/vibration", "WHEN YOU PRESS A BUTTON", new[] { "OFF", "LIGHT", "STRONG" }),
+                Choice("PAUSE BUTTON", "touch/pause_button", "THE BACK GESTURE PAUSES TOO", OnOff),
+                Choice("BACK GESTURE", "touch/back_button", "", new[] { "NOTHING", "PAUSE, BACK" }),
+                Item("MOVE BUTTONS", () => MoveButtons?.Invoke(), "DRAG THEM TO NEW PLACES"),
             },
             _ => new List<MenuItem>
             {
@@ -1006,10 +1039,10 @@ public partial class MenuOverlay : Node2D
 
     private string ReadPadDirection()
     {
-        if (_settings.IsPadPressed("move_up", JoyButton.DpadUp, JoyAxis.LeftY, -1)) return "up";
-        if (_settings.IsPadPressed("move_down", JoyButton.DpadDown, JoyAxis.LeftY, 1)) return "down";
-        if (_settings.IsPadPressed("move_left", JoyButton.DpadLeft, JoyAxis.LeftX, -1)) return "left";
-        if (_settings.IsPadPressed("move_right", JoyButton.DpadRight, JoyAxis.LeftX, 1)) return "right";
+        if ((Touch.Held & 8) != 0 || _settings.IsPadPressed("move_up", JoyButton.DpadUp, JoyAxis.LeftY, -1)) return "up";
+        if ((Touch.Held & 4) != 0 || _settings.IsPadPressed("move_down", JoyButton.DpadDown, JoyAxis.LeftY, 1)) return "down";
+        if ((Touch.Held & 2) != 0 || _settings.IsPadPressed("move_left", JoyButton.DpadLeft, JoyAxis.LeftX, -1)) return "left";
+        if ((Touch.Held & 1) != 0 || _settings.IsPadPressed("move_right", JoyButton.DpadRight, JoyAxis.LeftX, 1)) return "right";
         return "";
     }
 
@@ -1359,6 +1392,11 @@ public partial class MenuOverlay : Node2D
                 : new Rect2(GridX + (Levels.InWorld(index) * GridAcross), GridY + (Levels.World(index) * GridDown), GridAcross - 4, GridDown - 2);
         }
 
+        if (HasBigButtons)
+        {
+            return BigButton(index);
+        }
+
         if (_page != Page.Settings)
         {
             return new Rect2(48, ListY + (index * ListSpacing) - 3, 160, ListSpacing);
@@ -1447,7 +1485,7 @@ public partial class MenuOverlay : Node2D
         if (_settings["video/show_fps"] == 1)
         {
             var fps = "FPS " + Engine.GetFramesPerSecond();
-            DrawText(fps, new Vector2(view.End.X - 8 - _font.TextWidth(fps), view.Position.Y + 8), TextColor);
+            DrawText(fps, new Vector2(view.End.X - 8 - _font.TextWidth(fps), view.Position.Y + 8 + _main.TouchControls.CoveredTop(false)), TextColor);
         }
 
         if (!IsOpen && _main.Caption is { } caption)
@@ -1548,7 +1586,7 @@ public partial class MenuOverlay : Node2D
         {
             if (!HasFrame)
             {
-                DrawTexture(_backdrop, Vector2.Zero);
+                DrawTexture(_backdrop, new Vector2(PageShift, 0));
             }
         }
         else
@@ -1556,10 +1594,19 @@ public partial class MenuOverlay : Node2D
             DrawRect(view, new Color(0, 0, 0, 0.55f));
         }
 
+        DrawSetTransform(new Vector2(PageShift, 0));
+
         switch (_page)
         {
             case Page.Title:
                 DrawTexture(HasFrame ? _plainLogo : _logo, new Vector2(88, 44), HasFrame ? TextColor : Colors.White);
+                DrawList();
+                break;
+
+            case Page.Pause when HasBigButtons:
+                var top = BigButton(0).Position.Y - 24;
+                DrawPanel(new Rect2(48, top, 160, BigButton(_items.Count - 1).End.Y + 10 - top));
+                DrawCentered("PAUSED", (int)top + 9, SelectedColor);
                 DrawList();
                 break;
 
@@ -1629,6 +1676,8 @@ public partial class MenuOverlay : Node2D
                 DrawTextPage("CREDITS", Credits);
                 break;
         }
+
+        DrawSetTransform(Vector2.Zero);
     }
 
     private void DrawPanel(Rect2 area)
@@ -1659,6 +1708,12 @@ public partial class MenuOverlay : Node2D
             if (!player && _items[i].Value?.Invoke() is { } value && (value != "" || _items[i].Field))
             {
                 label += " " + (value != "" ? Shorten(value.ToUpperInvariant(), 16) : "-");
+            }
+
+            if (HasBigButtons)
+            {
+                DrawBigButton(i, label);
+                continue;
             }
 
             var y = ListY + (i * ListSpacing);
