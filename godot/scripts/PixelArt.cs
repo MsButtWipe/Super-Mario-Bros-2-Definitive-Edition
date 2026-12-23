@@ -38,6 +38,8 @@ public static class PixelArt
         ["hud_coin"] = new[] { "k000000 yf0bc3c wfefefe s886600", "k000000 yf8c020 wf8f8c0 sc07800", "k000000 yffd038 wffffd0 sd89010" },
         ["hud_cherry"] = new[] { "k000000 rd82800 sd82800 wfefefe g00a800", "k000000 re02020 s981010 wf8c8c8 g20a030", "k000000 rf83840 sb82028 wffd8d8 g40c048" },
         ["hud_clock"] = new[] { "k000000 wfefefe", "k000000 wf8f8f8", "k000000 wffffff" },
+        // Take the color of the player they point to: only the light and dark of it is here
+        ["marker"] = new[] { "k000000 rffffff sffffff yffffff", "k000000 rf0f0f0 s989898 yffffff", "k303030 re8e8e8 sb0b0b0 yffffff" },
         ["robirdo"] = new[]
         {
             "k000000 rff38c0 sff38c0 yffb8d8 wfefefe g626262 of73910",
@@ -134,6 +136,19 @@ public static class PixelArt
             "...kksssskk...",
             ".....kkkk.....",
         },
+        // Pointing right
+        ["marker"] = new[]
+        {
+            "kkk......",
+            "kykkk....",
+            "kyyrkkk..",
+            "krrrrrkkk",
+            "krrrrrrrk",
+            "krrrrskkk",
+            "krsskkk..",
+            "kskkk....",
+            "kkk......",
+        },
         // Facing left
         ["robirdo"] = new[]
         {
@@ -209,5 +224,27 @@ public static class PixelArt
     }
 
     /// <summary>Uses another picture for a style, such as one from Super Mario Advance.</summary>
+    /// <summary>The shape of a picture in white, to put behind it.</summary>
+    public static ImageTexture Outline(string name)
+    {
+        if (!Made.TryGetValue((name, -1), out var texture))
+        {
+            var rows = Art[name];
+            var image = Image.CreateEmpty(rows[0].Length, rows.Length, false, Image.Format.Rgba8);
+
+            for (var y = 0; y < rows.Length; y++)
+            {
+                for (var x = 0; x < rows[y].Length; x++)
+                {
+                    image.SetPixel(x, y, new Color(1, 1, 1, rows[y][x] == '.' ? 0 : 1));
+                }
+            }
+
+            Made[(name, -1)] = texture = ImageTexture.CreateFromImage(image);
+        }
+
+        return texture;
+    }
+
     public static void Set(string name, int style, ImageTexture texture) => Made[(name, style)] = texture;
 }

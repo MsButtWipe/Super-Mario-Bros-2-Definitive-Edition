@@ -120,12 +120,12 @@ public partial class Main
     /// runs, picks up and throws. The wheel turned up is Up, the middle button
     /// Down; pointing straight above or below the character is as well.
     /// </summary>
-    private int ReadMouse(int playerX, int playerY)
+    private int ReadMouse(int number, int playerX, int playerY)
     {
         var (left, right) = (_mouseLeft || _mouseLeftTap, _mouseRight || _mouseRightTap);
         var (jump, run) = _settings["mouse/play_buttons"] == 0 ? (left, right) : (right, left);
         var held = (jump ? 0x80 : 0) | (run ? 0x40 : 0);
-        var player = _origin + SeenAt(new Vector2(_renderer.NesLeft + playerX + 8, playerY + 16));
+        var player = _origin + SeenAt(PlaceOf(number, playerX + 8, playerY + 16));
         var away = GetLocalMousePosition() - player;
 
         // Once walking, go all the way instead of stopping and starting.

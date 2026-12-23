@@ -21,11 +21,12 @@ public partial class MenuOverlay
             return;
         }
 
-        var corner = new Vector2(_main.NesLeft - Position.X, 0);
-
         foreach (var points in _main.Notes.OfType<Points>())
         {
-            DrawText(points.Text, SeenAt(corner + new Vector2(points.X + 8, points.Y - 4)) - new Vector2(_font.TextWidth(points.Text) / 2, 4), Colors.White);
+            foreach (var (place, _) in _main.Places(points.X + 8, points.Y - 4))
+            {
+                DrawText(points.Text, SeenAt(place - new Vector2(Position.X, 0)) - new Vector2(_font.TextWidth(points.Text) / 2, 4), Colors.White);
+            }
         }
 
         if (extras.Betting is var (bet, coins))

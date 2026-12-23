@@ -24,6 +24,7 @@ public sealed class WideLevel
     private const ushort ScreenLeftHi = 0x04BE;
     private const ushort ScreenLeftLo = 0x04C0;
     private const ushort SwarmType = 0x04B9;
+    private const ushort FrameCounter = 0x0010;
     private const ushort LastPage = 0x053F;
     private const ushort InSubspaceOrJar = 0x0628;
     private const ushort MainLeftHi = 0x0514; // where the camera was before Subspace
@@ -52,8 +53,14 @@ public sealed class WideLevel
     private int _from = 1;
     private int _to;
 
+    // With views of their own for the players, everything that is near any of them
+    private readonly HashSet<int> _near = new();
+
     // Enemies there was no room for yet: column and place in the list
     private readonly List<(int Column, int Entry)> _waiting = new();
+
+    /// <summary>What each view shows of the level while the picture is split, or null.</summary>
+    public IReadOnlyList<PartView> Views { get; set; }
 
     /// <summary>How much wider than the NES screen the picture is.</summary>
     public int Extra
@@ -77,6 +84,7 @@ public sealed class WideLevel
 
         Hook("InitArea", InitArea);
         Hook("SpawnColumn", SpawnColumns);
+        Hook("SpawnRows", SpawnRows);
         Hook("ObjectStart", () => _ram.SpriteBase = Wider ? ObjectX(_cpu.X) - Camera : null);
         Hook("ObjectsDone", () => _ram.SpriteBase = null);
         Hook("DrawPlayer", () =>
@@ -90,7 +98,7 @@ public sealed class WideLevel
             }
         });
         Hook("FrameCommon", () => { _ram.SpriteBase = null; _ram.DrawingPlayer = false; });
-        Hook("HealthBar", () => _ram.SpriteShift = Wider ? HudLeft - Camera : 0); // at the edge of the picture
+        Hook("HealthBar", () => _ram.SpriteShift = Extra > 0 ? HudLeft - Camera : 0); // at the edge of the picture
         Hook("HealthBarDone", () => _ram.SpriteShift = 0);
         Hook("ClipSprites", ClipSprites);
         Hook("DespawnCheck", CheckDespawn);
@@ -167,7 +175,15 @@ public sealed class WideLevel
     public bool Centered { get; set; }
 
     /// <summary>What the hearts are placed from: the edge of the picture, or of the NES picture in its middle.</summary>
-    public int HudLeft => View().Left + (Centered ? Math.Max(0, Extra) / 2 : 0);
+    public int HudLeft
+    {
+        get
+        {
+            // What is around a jar cannot be reached, but it is in the picture.
+            var jar = _ram.Read(InSubspaceOrJar) == 1 && !_tall.Active;
+            return (jar ? Camera - (Math.Max(0, Extra) / 2) : View().Left) + (Centered ? Math.Max(0, Extra) / 2 : 0);
+        }
+    }
 
     /// <summary>The view: its left and right edge in the level.</summary>
     public (int Left, int Right) View()
@@ -224,6 +240,13 @@ public sealed class WideLevel
             Spawn(column);
         }
 
+        _near.Clear();
+
+        for (var column = _from; column <= _to; column++)
+        {
+            _near.Add(column);
+        }
+
         _cpu.Return();
     }
 
@@ -237,9 +260,18 @@ public sealed class WideLevel
         {
             _from = 1; // look at everything again when the view gets wide
             _to = 0;
+            _near.Clear();
             return;
         }
 
+        if (Views != null)
+        {
+            SpawnNear();
+            _cpu.Return();
+            return;
+        }
+
+        _near.Clear();
         var (left, right) = View();
         var (from, to) = (_from, _to);
         SetColumns(left - SpawnLeft, right + SpawnRight);
@@ -265,6 +297,121 @@ public sealed class WideLevel
         }
 
         _cpu.Return();
+    }
+
+    /// <summary>The same for several views, which can be anywhere.</summary>
+    private void SpawnNear()
+    {
+        var near = new HashSet<int>();
+        var edges = new HashSet<int>();
+
+        foreach (var view in Views)
+        {
+            SetColumns(view.Area.Position.X - SpawnLeft, view.Area.End.X + SpawnRight);
+
+            for (var column = _from; column <= _to; column++)
+            {
+                near.Add(column);
+            }
+
+            edges.Add(_from);
+            edges.Add(_to);
+        }
+
+        _waiting.RemoveAll(w => !near.Contains(w.Column));
+
+        foreach (var (column, entry) in _waiting.ToArray())
+        {
+            if (!InSight(column * 16) && Create(column, entry))
+            {
+                _waiting.Remove((column, entry));
+            }
+        }
+
+        foreach (var column in near)
+        {
+            if (!_near.Contains(column) || (edges.Contains(column) && !InSight(column * 16)))
+            {
+                StartSwarms(column);
+                Spawn(column);
+            }
+        }
+
+        _near.Clear();
+        _near.UnionWith(near);
+    }
+
+    private bool InSight(int x)
+    {
+        foreach (var view in Views)
+        {
+            if (x > view.Area.Position.X - 16 && x < view.Area.End.X)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Vertical areas: the game looks at the rows above and below its screen, this at those of every view.</summary>
+    private void SpawnRows()
+    {
+        if (Views == null)
+        {
+            _near.Clear();
+            return;
+        }
+
+        var near = new HashSet<int>();
+        var seen = new HashSet<int>();
+
+        foreach (var view in Views)
+        {
+            for (var row = Math.Max(0, (view.Area.Position.Y - SpawnLeft) >> 4); row <= Math.Min(0x9F, (view.Area.End.Y + SpawnRight) >> 4); row++)
+            {
+                near.Add(row);
+
+                if ((row * 16) + 16 > view.Area.Position.Y && row * 16 < view.Area.End.Y)
+                {
+                    seen.Add(row);
+                }
+            }
+        }
+
+        foreach (var row in near)
+        {
+            if (!seen.Contains(row) || !_near.Contains(row))
+            {
+                _ram.Write(5, (byte)(row << 4));
+                _ram.Write(6, (byte)(row >> 4));
+                _cpu.Call(_code.Address("SpawnRow"));
+            }
+        }
+
+        _near.Clear();
+        _near.UnionWith(near);
+        _cpu.Return();
+    }
+
+    /// <summary>Whether something across the level is in or near what is shown.</summary>
+    private bool IsNear(int x, int before, int after)
+    {
+        if (Views != null && Active)
+        {
+            foreach (var view in Views)
+            {
+                if (x >= view.Area.Position.X - before && x < view.Area.End.X + after)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        var (left, right) = View();
+        return x >= left - before && x < right + after;
     }
 
     private void SetColumns(int left, int right)
@@ -356,6 +503,14 @@ public sealed class WideLevel
         var (left, right) = View();
         var x = ObjectX(_cpu.X) - camera;
 
+        if (Views != null && Active)
+        {
+            // From the edge of anyone's view
+            var area = Views[_ram.Read(FrameCounter) / 4 % Views.Count].Area;
+            SetObjectX(_cpu.X, x >= 128 ? area.End.X : area.Position.X - 16);
+            return;
+        }
+
         if (x >= 128)
         {
             SetObjectX(_cpu.X, x + right - 256);
@@ -376,9 +531,7 @@ public sealed class WideLevel
         }
 
         // Every sprite near the view can be shown in full.
-        var (left, right) = View();
-        var x = ObjectX(_cpu.X);
-        _ram.Write(SpriteClipping, (byte)(x > left - KeepAround && x < right + 8 ? 0 : 0x0F));
+        _ram.Write(SpriteClipping, (byte)(IsNear(ObjectX(_cpu.X), KeepAround - 1, 8) ? 0 : 0x0F));
         _cpu.Y = 0xFF;
         _cpu.Return();
     }
@@ -390,10 +543,7 @@ public sealed class WideLevel
             return;
         }
 
-        var (left, right) = View();
-        var x = ObjectX(_cpu.X);
-
-        if (x >= left - KeepAround && x < right + KeepAround)
+        if (IsNear(ObjectX(_cpu.X), KeepAround, KeepAround))
         {
             _cpu.Return();
         }

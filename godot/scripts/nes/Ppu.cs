@@ -134,6 +134,10 @@ namespace Nescafe
         public byte[] FrameOam { get; } = new byte[256];
         public short[] FrameOamX { get; } = new short[64];
 
+        /// <summary>How much lower each sprite of the finished frame really is.</summary>
+        public short[] FrameOamLift { get; } = new short[64];
+        readonly short[] _startOamLift = new short[64], _oamLift = new short[64];
+
         /// <summary>See <see cref="CpuMemory.EyeSprite"/> and <see cref="CpuMemory.DoorCloses"/>.</summary>
         public int FrameEyes { get; private set; } = -1;
         public bool FrameDoorCloses { get; private set; }
@@ -208,6 +212,8 @@ namespace Nescafe
             (FrameDoorCloses, _startDoorCloses) = (_startDoorCloses, _doorCloses);
             Array.Copy(_startOam, FrameOam, 256);
             Array.Copy(_startOamX, FrameOamX, 64);
+            Array.Copy(_startOamLift, FrameOamLift, 64);
+            Array.Copy(_oamLift, _startOamLift, 64);
             Array.Copy(_startOamTag, FrameOamTag, 64);
             Array.Copy(_oamTag, _startOamTag, 64);
             Array.Copy(_oam, _startOam, 256);
@@ -945,6 +951,7 @@ namespace Nescafe
             ushort startAddr = (ushort)(data << 8);
             _console.CpuMemory.ReadBufWrapping(_oam, _oamAddr, startAddr, 256);
             Array.Copy(_console.CpuMemory.SpriteTag, _oamTag, 64);
+            Array.Copy(_console.CpuMemory.SpriteLift, _oamLift, 64);
             _eyes = data == 2 ? _console.CpuMemory.EyeSprite : -1;
             _doorCloses = data == 2 && _console.CpuMemory.DoorCloses;
 

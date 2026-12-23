@@ -40,6 +40,7 @@ public partial class Main : Node2D
 
     private static readonly byte[] TextPlease = { 0xE9, 0xE5, 0xDE, 0xDA, 0xEC, 0xDE };
     private static readonly byte[] TextRetry = { 0xEB, 0xDE, 0xED, 0xEB, 0xF2 };
+    private static readonly byte[] TextWarp = { 0xF0, 0xDA, 0xEB, 0xE9 };
 
     // Characters from left to right on the select screen, as numbered by the game.
     private static readonly int[] CharacterOrder = { 0, 3, 2, 1 };
@@ -1017,7 +1018,7 @@ public partial class Main : Node2D
         _menu.ViewSize = new Vector2(width, visible.Y);
 
         _extra = width - 256;
-        _wide.Extra = _extra;
+        PrepareSplit(new Vector2(width, 240));
         _wide.Centered = _settings["video/hud_size"] == 1;
         _console.Ppu.AllSprites = _settings["visuals/sprite_flicker"] == 0;
         if (_renderer.SetColors(_settings["visuals/colours"]) && _titleFrame != null)
@@ -1225,6 +1226,10 @@ public partial class Main : Node2D
         {
             _screen = GameScreen.GameOver; // still counts as part of the level
         }
+        else if (kind >= ScreenArea && ScreenHas(TextWarp))
+        {
+            _screen = GameScreen.Other; // the area is still in memory, but only the text is shown
+        }
         else if (kind >= ScreenArea)
         {
             _screen = GameScreen.Level;
@@ -1309,7 +1314,7 @@ public partial class Main : Node2D
 
         UpdateScreenLook();
         var shift = _menu.AtTitle && !_menu.HasIntro ? _menu.PageShift : 0;
-        DrawTexture(_renderer.Texture, _origin + new Vector2(shift, 0));
+        DrawTextureRect(_renderer.Texture, new Rect2(_origin + new Vector2(shift, 0), Parts?.Size ?? _renderer.Texture.GetSize()), false);
 
         if (shift != 0)
         {
@@ -1629,7 +1634,7 @@ public partial class Main : Node2D
 
         if (MousePlays && _screen == GameScreen.Level)
         {
-            var mouse = ReadMouse(_party.OnScreen(0).X, _console.CpuMemory.Read(PlayerScreenY));
+            var mouse = ReadMouse(0, _party.OnScreen(0).X, _console.CpuMemory.Read(PlayerScreenY));
 
             foreach (var (button, bit) in ButtonBits)
             {
@@ -1667,7 +1672,7 @@ public partial class Main : Node2D
             if (hasMouse && !_menu.IsOpen && MousePlays && _screen == GameScreen.Level)
             {
                 var (x, y) = _party.OnScreen(i);
-                held = GameSettings.CleanDirections(held | ReadMouse(x, y));
+                held = GameSettings.CleanDirections(held | ReadMouse(i, x, y));
             }
 
             _taps[i] |= held; // remember taps shorter than a frame

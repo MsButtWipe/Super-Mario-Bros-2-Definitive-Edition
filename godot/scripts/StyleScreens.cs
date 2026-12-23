@@ -53,7 +53,7 @@ public sealed partial class StyleRenderer
             case CardGraphics when Letter(14, 11) == LetterG || Letter(11, 12) == LetterC:
                 return _pack.Pictures[StylePack.GameOverPicture];
 
-            case WarpGraphics when Letter(12, 14) == LetterW:
+            case CardGraphics or WarpGraphics when Letter(12, 14) == LetterW:
                 return _pack.Pictures[StylePack.StoryPicture];
         }
 

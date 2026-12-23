@@ -12,6 +12,12 @@ namespace Nescafe
         /// <summary>1 KB bank its graphics are in, or -1 for what is loaded.</summary>
         public int Bank;
 
+        /// <summary>How much lower it really is than Y says, for views the NES screen does not reach.</summary>
+        public int Lift;
+
+        /// <summary>The player whose health this is a part of, counted from 1, and its place from the edge of their view.</summary>
+        public byte Hud;
+
         /// <summary>Its colors from the second on, or null for its palette.</summary>
         public byte[] Colors;
 
@@ -43,6 +49,10 @@ namespace Nescafe
         /// </summary>
         public readonly short[] SpriteX = new short[64];
         public int? SpriteBase;
+
+        /// <summary>The same for up and down: how much lower the sprites written now really are than the table says.</summary>
+        public readonly short[] SpriteLift = new short[64];
+        public int LiftNow;
 
         /// <summary>Moves the sprites written now by this much, for the health meter.</summary>
         public int SpriteShift;
@@ -111,7 +121,9 @@ namespace Nescafe
             Array.Clear(_internalRam, 0, _internalRam.Length);
             Array.Clear(SpriteX, 0, SpriteX.Length);
             Array.Clear(SpriteTag, 0, SpriteTag.Length);
+            Array.Clear(SpriteLift, 0, SpriteLift.Length);
             SpriteBase = null;
+            LiftNow = 0;
             SpriteShift = 0;
             EyeSprite = -1;
             DrawingPlayer = false;
@@ -252,6 +264,11 @@ namespace Nescafe
                         // From then on the game puts the door before the player in the table.
                         if (!DrawingPlayer && IsDoor(SpriteTag[sprite])) DoorCloses = _internalRam[0x4BD] >= 0x19;
                     }
+                }
+
+                if ((addressIndex & 0x703) == 0x200)
+                {
+                    SpriteLift[(addressIndex & 0xFF) >> 2] = (short)LiftNow;
                 }
 
                 if ((addressIndex & 0x703) == 0x203)

@@ -51,7 +51,7 @@ Leave out a section that would be empty.
 | Music | 0 to 10 | 10 | `audio/music` |
 | SFX | 0 to 10 | 10 | `audio/sfx` |
 | Extra SFX (sounds when moving through menus) | Off, On | Off | `audio/extra_sfx` 0-1 |
-| Menu BGM (music on the title screen) | Off, On | Off | `audio/menu_bgm` 0-1 |
+| Menu BGM (music on the title screen) | Off, On | On | `audio/menu_bgm` 0-1 |
 | Audio when not focused | Off, On | On | `audio/when_not_focused` 0-1 |
 
 - Volume moves in 11 steps, from silent to full.
@@ -251,6 +251,8 @@ Changing an existing project: move folders only when nobody is working in it, in
 How it stood on 2026-12-23. Check the code first, because it may have moved on.
 
 Read from `godot/scripts/GameSettings.cs`, `MenuOverlay.cs` and the README. This game uses the shared names, order, choices and defaults everywhere, and the menus and online codes work as in Super Mario Bros Definitive Edition. Menu BGM is on by default here, because Rose asked for it. Language has the same 11 languages besides English, and can also be chosen on the screen that asks for the ROM. Like there, each controller action starts with one button, not two.
+
+Split-Screen (None, Dynamic, Static; default None; saved as `gameplay/split_screen` 0-2) is under Gameplay and in the menu for local multiplayer, as in Super Mario Bros Definitive Edition. It counts for everyone on the same device and can be changed in the middle of a level.
 
 Only in this game: Fast forward and the Super Mario Advance features under Gameplay, More Hearts under Difficulty, Music Style, SFX Style and Voices under Audio, and Title Screen and Logo under Visuals. Drop Shadows, HUD Spacing, Skid SFX, Pause BGM and HUD Style have the names, choices and defaults of Super Mario Bros Definitive Edition. Extra BGM has too, but it is off by default: here it plays the game's own songs faster or slower in some places.
 

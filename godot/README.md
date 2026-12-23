@@ -207,6 +207,18 @@ jump and `F` to run and pick up. If those keys are in use, it is the arrow keys,
 `.` and `,`. The mouse belongs to the player with the keyboard. The camera
 follows whoever is ahead, and players left behind are brought back.
 
+**Split-Screen**, below the modes and under Settings, Gameplay, gives everybody
+their own view, so that nobody is brought back:
+
+* **None** - one picture for everyone (the default).
+* **Dynamic** - one picture while the players are close; it splits when they move apart.
+* **Static** - always split: halves for two players, quarters for three or four.
+
+Arrows at the edge, drawn for each Game Style, point to players outside of the
+picture. They also show players on other devices, by name.
+`scripts/SplitScreen.cs` works out the views, `WideRendererViews.cs` draws them,
+and `OffCamera.cs` has the arrows.
+
 **Online** (2 to 8 devices): one player chooses Host Game and gets two codes, one for
 the internet and one for players on the same network. The others choose Join Game and
 type a code, or an IP address. A code is the address and port in another form, made and
@@ -335,6 +347,7 @@ range (`700-800:Right` holds the key):
   in a level from 0. `--set SECTION/KEY=VALUE` - change a setting, which stays changed.
   `--type F:TEXT` - type.
 * `--together F:MODE:PLAYERS` - start `Turns`, `Coop` or `Versus`.
+* `--hold F-F:PLAYER=BUTTONS` - buttons for player 3 or 4, in hex as on an NES controller.
 * `--report-art`, `--report-sounds` - say what a style has no art for, and what is played.
 * `--pad F:BUTTON@DEVICE` - a button on another controller.
 * `--loopback` - online play only on this computer.

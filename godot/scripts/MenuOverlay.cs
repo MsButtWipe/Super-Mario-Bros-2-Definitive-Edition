@@ -26,6 +26,7 @@ public partial class MenuOverlay : Node2D
         public int Letters = 18;        // room for the value
         public string Label = "";
         public string Help = "";
+        public Func<string> HelpNow;   // instead, if it depends on the value
         public Func<string> Value;
         public Action Activate;
         public Action<int> Adjust;
@@ -381,6 +382,7 @@ public partial class MenuOverlay : Node2D
                     Item("TAKE TURNS", () => OpenJoin(PlayMode.Turns), "PLAY ONE AT A TIME,\nEACH IN YOUR OWN GAME"),
                     Item("CO-OP", () => OpenJoin(PlayMode.Coop), "PLAY TOGETHER AND\nSHARE YOUR LIVES"),
                     Item("VS", () => OpenJoin(PlayMode.Versus), "RACE TO THE END OF\nEACH LEVEL"),
+                    SplitChoice(),
                     Item("BACK", Back),
                 };
                 break;
@@ -807,6 +809,7 @@ public partial class MenuOverlay : Node2D
                 Choice("ACE COINS", "gameplay/ace_coins", "FIVE RED COINS IN EACH LEVEL", OnOff),
                 Choice("ROBIRDO", "gameplay/robirdo", "THE BOSS OF 3-3 IN ADVANCE", OnOff),
                 Choice("BIGGER BETS", "gameplay/multi_bet", "MORE COINS IN BONUS CHANCE", OnOff),
+                SplitChoice(),
                 Choice("DROP OFF VINES", "gameplay/vine_drop", "LET GO WITH JUMP", OnOff),
                 Choice("BOUNCING SHELLS", "gameplay/shell_bounce", "OFF WALLS", OnOff),
                 Item("RESET GAME", () => ResetGame?.Invoke(), "BACK TO THE TITLE SCREEN"),
@@ -1621,7 +1624,7 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
     private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Results or Page.Account ? 13 : 16;
     private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code || InAccount ? 224 : _page == Page.Join ? 200 : 160;
@@ -1794,20 +1797,36 @@ public partial class MenuOverlay : Node2D
     private void DrawPlayers()
     {
         var corner = new Vector2(_main.NesLeft - Position.X, 0);
+        var away = new List<Marker>();
 
         foreach (var mark in _main.Marks)
         {
             var color = Main.PlayerColor(mark.Player);
-            var at = SeenAt(corner + new Vector2(mark.X + 8, mark.Y + 16)) - new Vector2(8, 16);
+            var name = mark.Name ?? $"P{mark.Player + 1}";
 
-            if (mark.Kind != MarkKind.Name)
+            foreach (var (place, zoom) in _main.Places(mark.X + 8, mark.Y + 16))
             {
-                _bubble ??= MakeBubble();
-                DrawTexture(_bubble, at + new Vector2(-10, 0), mark.Kind == MarkKind.Edge ? color : Colors.White);
+                var at = SeenAt(place - new Vector2(Position.X, 0));
+
+                if (mark.Kind == MarkKind.Bubble)
+                {
+                    _bubble ??= MakeBubble();
+                    DrawTextureRect(_bubble, new Rect2(at - (new Vector2(18, 16) * zoom), _bubble.GetSize() * zoom), false);
+                }
+
+                var above = mark.Kind == MarkKind.Name ? 16 : mark.Y < 24 ? -28 : 17;
+                DrawText(name, at - new Vector2(_font.TextWidth(name) / 2, (above * zoom) + (above > 0 ? 8 : 0)), color);
             }
 
-            var name = mark.Name ?? $"P{mark.Player + 1}";
-            DrawText(name, at + new Vector2(8 - (_font.TextWidth(name) / 2), mark.Kind == MarkKind.Name ? -8 : mark.Y < 24 ? 36 : -9), color);
+            if (!IsOpen && mark.Kind == MarkKind.Name)
+            {
+                _main.PointTo(away, mark, name, color, _font.TextWidth(name));
+            }
+        }
+
+        foreach (var marker in away)
+        {
+            DrawMarker(marker);
         }
 
         var player = 0;
@@ -1946,7 +1965,7 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Local:
-                DrawCentered("LOCAL", 56, SelectedColor);
+                DrawCentered("LOCAL", 52, SelectedColor);
                 DrawList();
                 break;
 
@@ -2066,14 +2085,16 @@ public partial class MenuOverlay : Node2D
 
         if (_page is Page.Multiplayer or Page.Local or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
         {
-            var lines = Wrapped(_items[_selected].Help, Language.Now == 0 ? 30 : 23); // inside the title's frame
+            var lines = Wrapped(HelpOf(_items[_selected]), Language.Now == 0 ? 30 : 23); // inside the title's frame
 
             for (var i = 0; i < lines.Count; i++)
             {
-                DrawCentered(lines[i], (_page switch { Page.RunType => 134, _ => 144 }) + (i * 10), DimColor);
+                DrawCentered(lines[i], (_page switch { Page.RunType => 134, Page.Local => 150, _ => 144 }) + (i * 10), DimColor);
             }
         }
     }
+
+    private static string HelpOf(MenuItem item) => item.HelpNow?.Invoke() ?? item.Help;
 
     private void DrawSettings()
     {
@@ -2107,7 +2128,7 @@ public partial class MenuOverlay : Node2D
 
         var help = _rebinding
             ? (ControllerTab ? "PRESS A BUTTON - ESC EMPTIES" : "PRESS A KEY - ESC EMPTIES")
-            : _selected < 0 ? _page == Page.Modifiers ? "ACHIEVEMENTS HAVE TO WAIT" : Tabs.Length > 1 ? "LEFT OR RIGHT CHANGES TAB" : "" : _sure >= 0 ? "WARNING! THIS DELETES DATA!" : _items[_selected].Help;
+            : _selected < 0 ? _page == Page.Modifiers ? "ACHIEVEMENTS HAVE TO WAIT" : Tabs.Length > 1 ? "LEFT OR RIGHT CHANGES TAB" : "" : _sure >= 0 ? "WARNING! THIS DELETES DATA!" : HelpOf(_items[_selected]);
         var lines = Wrapped(help, 27);
 
         for (var i = 0; i < lines.Count; i++)

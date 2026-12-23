@@ -106,7 +106,7 @@ public partial class LevelLook : Node2D
 
     public override void _Draw()
     {
-        if (_main?.Extras == null)
+        if (_main?.Extras == null || _main.Parts != null) // each view has them in its own picture
         {
             return;
         }

@@ -90,6 +90,14 @@ public sealed partial class StyleRenderer
         }
     }
 
+    /// <summary>How much lower than usual the sprites are in this picture, for a view of another part of the area.</summary>
+    public int Down { get; set; }
+
+    /// <summary>The extra sprites of this view, or null for those of the finished frame.</summary>
+    public List<ExtraSprite> Extra { get; set; }
+
+    private int _lift;
+
     /// <summary>For testing: only the level.</summary>
     public bool HideSprites { get; set; }
 
@@ -167,6 +175,7 @@ public sealed partial class StyleRenderer
             }
 
             DrawShadows();
+            _lift = 0;
             return;
         }
 
@@ -198,6 +207,7 @@ public sealed partial class StyleRenderer
             DrawSprites();
         }
 
+        _lift = 0;
         DrawShadows();
     }
 
@@ -351,7 +361,8 @@ public sealed partial class StyleRenderer
         var oam = ppu.FrameOam;
 
         // Extra sprites are at the back.
-        DrawExtraSprites(ppu.FrameExtra);
+        DrawExtraSprites(Extra ?? ppu.FrameExtra);
+        _lift = 0;
 
         // The same tile can be the left and the right half of something.
         _places.Clear();
@@ -374,6 +385,7 @@ public sealed partial class StyleRenderer
             var tile = oam[(i * 4) + 1];
             var flags = oam[(i * 4) + 2];
             var tag = ppu.FrameOamTag[i];
+            _lift = ppu.FrameOamLift[i];
 
             if (y >= 0xEF || (i is > 8 and < 12))
             {
@@ -405,6 +417,8 @@ public sealed partial class StyleRenderer
             DrawPart(i);
         }
 
+        _lift = 0;
+
         if (hasPlayer)
         {
             DrawPlayer(-1, ppu.FrameOamTag[8], ppu.FrameOamX[8], playerTop, oam[34]);
@@ -414,6 +428,7 @@ public sealed partial class StyleRenderer
             {
                 if (oam[i * 4] < 0xEF && CpuMemory.IsDoor(ppu.FrameOamTag[i]))
                 {
+                    _lift = ppu.FrameOamLift[i];
                     DrawPart(i);
                 }
             }
@@ -442,6 +457,7 @@ public sealed partial class StyleRenderer
         for (var i = 0; i < sprites.Count; i++)
         {
             var sprite = sprites[i];
+            _lift = sprite.Lift;
 
             if (sprite.Note != null || (DrawOwn != null && DrawOwn(this, sprite)))
             {
@@ -715,6 +731,8 @@ public sealed partial class StyleRenderer
 
     private void Put(int x, int y, int rgb, bool behind, bool overAll = false)
     {
+        y += Down + _lift;
+
         if (x < 0 || y < 0 || x >= _width || y >= 240)
         {
             return;

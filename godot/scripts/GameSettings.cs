@@ -121,6 +121,7 @@ public sealed class GameSettings
         ("difficulty", "time_limit", 0, 2),
         ("gameplay", "score", 0, 1),
         ("gameplay", "ace_coins", 0, 1),
+        ("gameplay", "split_screen", 0, 2),
         ("gameplay", "layout", 0, 1),
         ("gameplay", "robirdo", 0, 1),
         ("gameplay", "multi_bet", 0, 1),
@@ -292,11 +293,19 @@ public sealed class GameSettings
         }
     }
 
+    /// <summary>For testing: what players without a device of their own hold.</summary>
+    public static Dictionary<string, byte> Tested { get; } = new();
+
     public Key SecondJumpKey => KeySets[SecondSet][0];
 
     /// <summary>What is held on a device. When two share the keyboard, the first gets the other set of keys as well.</summary>
     public byte ReadDevice(string device, bool shared)
     {
+        if (Tested.TryGetValue(device, out var tested))
+        {
+            return tested;
+        }
+
         var held = 0;
 
         if (device == SecondKeyboard || (device == Keyboard && shared))
@@ -424,12 +433,27 @@ public sealed class GameSettings
         Apply();
     }
 
+    private bool _fine;
+
+    /// <summary>Whether the picture has more pixels than usual, as with a view for each of four players.</summary>
+    public bool Fine
+    {
+        set
+        {
+            if (_fine != value)
+            {
+                _fine = value;
+                Apply();
+            }
+        }
+    }
+
     /// <summary>Applies everything except the window's mode and size.</summary>
     public void Apply()
     {
         Language.Use(this["game/lang"]);
         var size = this["video/size"];
-        var smooth = this["video/visuals"] == 1 || this["visuals/scanlines"] > 0; // both need the window's own pixels
+        var smooth = this["video/visuals"] == 1 || this["visuals/scanlines"] > 0 || _fine; // these need the window's own pixels
 
         _window.ContentScaleSize = Sizes[size];
         _window.ContentScaleAspect = size == 3 ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;

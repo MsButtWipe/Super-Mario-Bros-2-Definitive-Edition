@@ -1,6 +1,7 @@
 using Godot;
 using Nescafe;
 using System;
+using System.Collections.Generic;
 
 namespace Smb2Godot;
 
@@ -20,7 +21,7 @@ public enum GameScreen
 /// in its work RAM, so it always shows the real level on both sides.
 /// Sprites beside the NES screen come from <see cref="WideLevel"/>.
 /// </summary>
-public sealed class WideRenderer
+public sealed partial class WideRenderer
 {
     // SMB2 work RAM
     private const ushort LevelMap = 0x6000;
@@ -133,6 +134,12 @@ public sealed class WideRenderer
 
     public void Render(int width, GameScreen screen)
     {
+        if (screen == GameScreen.Level && Split != null && Intro == null && _console.Ppu.FrameHasBackground && RenderViews())
+        {
+            return;
+        }
+
+        PartsShown = null;
         EnsureSize(width);
 
         var extra = width - 256;
@@ -201,7 +208,7 @@ public sealed class WideRenderer
 
         if (Shadows && screen == GameScreen.Level && _console.Ppu.FrameHasBackground)
         {
-            DrawShadows(extra > 0);
+            DrawShadows(extra > 0, false);
         }
 
         Update();
@@ -213,7 +220,7 @@ public sealed class WideRenderer
         return (255 << 24) | Part(0) | Part(8) | Part(16);
     }
 
-    private void DrawShadows(bool sides)
+    private void DrawShadows(bool sides, bool all)
     {
         var behind = _console.Ppu.Behind;
 
@@ -222,7 +229,7 @@ public sealed class WideRenderer
             for (var x = 0; x < _width; x++)
             {
                 var at = (y * _width) + x;
-                var inside = x >= NesLeft && x < NesLeft + 256;
+                var inside = !all && x >= NesLeft && x < NesLeft + 256;
                 _content[at] = (byte)(inside ? (behind[(y * 256) + x - NesLeft] ? 0 : 1) : sides && (_content[at] & (Solid | Shown)) != 0 ? 1 : 0);
             }
         }
@@ -255,7 +262,19 @@ public sealed class WideRenderer
 
     private void Update()
     {
-        _image.SetData(_width, 240, false, Image.Format.Rgba8, _pixels);
+        Show(_pixels, _width, 240);
+    }
+
+    private void Show(byte[] pixels, int width, int height)
+    {
+        if (_image == null || _image.GetWidth() != width || _image.GetHeight() != height)
+        {
+            _image = Image.CreateFromData(width, height, false, Image.Format.Rgba8, pixels);
+            Texture = ImageTexture.CreateFromImage(_image);
+            return;
+        }
+
+        _image.SetData(width, height, false, Image.Format.Rgba8, pixels);
         Texture.Update(_image);
     }
 
@@ -384,10 +403,17 @@ public sealed class WideRenderer
 
         // Subspace: what was on the screen, in a mirror. What was changed there
         // since is only in the game's own copy of it.
+        NesLeft = WideLevel.LeftPartInSubspace(ram, extra);
+        Style.Render(_width, NesLeft, -NesLeft, scrollY, false, SubspacePlace(ram));
+        return true;
+    }
+
+    private static Func<int, int, StyleRenderer.Place> SubspacePlace(CpuMemory ram)
+    {
         var first = WideLevel.SubspaceColumn(ram);
         var columns = WideLevel.LevelWidth(ram) / 16;
-        NesLeft = WideLevel.LeftPartInSubspace(ram, extra);
-        Style.Render(_width, NesLeft, -NesLeft, scrollY, false, (column, row) =>
+
+        return (column, row) =>
         {
             var from = Math.Clamp(first + 15 - column, 0, columns - 1);
             var beyond = from != first + 15 - column;
@@ -395,8 +421,7 @@ public sealed class WideRenderer
             var block = ram.Read((ushort)(LevelMap + place));
             var now = TallLevel.Tile(ram, TallLevel.JarPage, row, column);
             return TallLevel.IsInSubspace(block, now) && block is not (0x41 or 0x42) ? new StyleRenderer.Place(block, place, !beyond) : new StyleRenderer.Place(now, -1);
-        });
-        return true;
+        };
     }
 
     private void CopyFrame()
@@ -553,7 +578,7 @@ public sealed class WideRenderer
         {
             // Subspace mirrors the 16 columns that were on the screen; beside
             // it are the ones that were beside them.
-            NesLeft = _width <= 256 ? 0 : WideLevel.LeftPartInSubspace(ram, _width - 256);
+            NesLeft = _width <= 256 ? 0 : ram.Read(InSubspaceOrJar) == 1 ? (_width - 256) / 2 : WideLevel.LeftPartInSubspace(ram, _width - 256);
             PrepareScenery(-NesLeft, shownY);
             DrawSides((column, row) => TallLevel.Tile(ram, TallLevel.JarPage, row, column), -NesLeft, shownY);
         }
@@ -581,8 +606,9 @@ public sealed class WideRenderer
             for (var x = 0; x < 8; x++)
             {
                 var across = NesLeft + sprite.X + x;
-                var color = across < 0 || across >= _width ? -1 : _console.Ppu.ExtraPixel(sprite, x, y, true);
-                var at = ((sprite.Y + 1 + y) * _width) + across;
+                var line = sprite.Y + 1 + y + sprite.Lift + _down;
+                var color = across < 0 || across >= _width || line is < 0 or >= 240 ? -1 : _console.Ppu.ExtraPixel(sprite, x, y, true);
+                var at = (line * _width) + across;
 
                 if (color >= 0 && ((sprite.Flags & 0x20) == 0 || (_content[at] & Solid) == 0))
                 {
@@ -594,13 +620,13 @@ public sealed class WideRenderer
     }
 
     /// <summary>Draws the sprites, or the parts of them, beside the NES screen.</summary>
-    private void DrawSideSprites()
+    private void DrawSideSprites(List<ExtraSprite> extra = null)
     {
         var ppu = _console.Ppu;
         var oam = ppu.FrameOam;
         var height = ppu.TallSprites ? 16 : 8;
 
-        foreach (var sprite in ppu.FrameExtra)
+        foreach (var sprite in extra ?? ppu.FrameExtra)
         {
             DrawExtraSprite(sprite);
         }
@@ -611,16 +637,18 @@ public sealed class WideRenderer
             var left = ppu.FrameOamX[i];
             var top = oam[i * 4] + 1;
 
-            if ((left >= 0 && left <= 248) || top >= 240)
+            if ((extra == null && left >= 0 && left <= 248) || top >= 240)
             {
                 continue;
             }
+
+            top += ppu.FrameOamLift[i] + _down;
 
             var tile = oam[(i * 4) + 1];
             var flags = oam[(i * 4) + 2];
             var patterns = ppu.TallSprites ? ((tile & 1) * 0x1000) + ((tile & 0xFE) * 16) : tile * 16;
 
-            for (var y = 0; y < height && top + y < 240; y++)
+            for (var y = Math.Max(0, -top); y < height && top + y < 240; y++)
             {
                 var row = (flags & 0x80) != 0 ? height - 1 - y : y;
                 var address = patterns + (row & 7) + (row >= 8 ? 16 : 0);
@@ -721,8 +749,6 @@ public sealed class WideRenderer
         _scenery = new byte[width * 240];
         _content = new byte[width * 240];
         _pixels = new byte[width * 240 * 4];
-        _image = Image.CreateEmpty(width, 240, false, Image.Format.Rgba8);
-        Texture = ImageTexture.CreateFromImage(_image);
     }
 
     /// <summary>
@@ -775,8 +801,7 @@ public sealed class WideRenderer
                 }
             }
 
-            _image.SetData(width, 240, false, Image.Format.Rgba8, _pixels);
-            whole.BlitRect(_image, new Rect2I(0, 0, width, 240), new Vector2I(0, page * 240));
+            whole.BlitRect(Image.CreateFromData(width, 240, false, Image.Format.Rgba8, _pixels), new Rect2I(0, 0, width, 240), new Vector2I(0, page * 240));
         }
 
         return whole;

@@ -401,6 +401,12 @@ public sealed class StylePack
         layer.Known = layer.Width;
         layer.Period = Math.Min(64, layer.Width);
 
+        // Behind a jar is a part from the middle of the picture, with more on both sides.
+        if (area.Shade > 0 && layer.Ratio == 0 && layer.Start >= 256)
+        {
+            return;
+        }
+
         // Light that falls in is not scenery.
         if (!area.Horizontal || layer.Width <= 32 || (area.Dark && layer == area.Layers[1]))
         {

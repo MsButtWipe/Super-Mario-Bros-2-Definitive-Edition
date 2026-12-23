@@ -6,7 +6,7 @@ namespace Smb2Godot;
 
 public enum PlayMode { Alone, Turns, Coop, Versus }
 
-public enum MarkKind { Name, Bubble, Edge }
+public enum MarkKind { Name, Bubble }
 
 /// <summary>What is drawn around a player: where, from the corner of the NES screen.</summary>
 public readonly record struct Mark(int Player, int X, int Y, MarkKind Kind, string Name = null);
@@ -52,6 +52,7 @@ public sealed class Party
     private const ushort Effect1 = 0x0602, MusicPlaying2 = 0x0606;
     private const ushort AreaTransition = 0x0627, InSubspaceOrJar = 0x0628;
     private const ushort SpritePage = 0x0200;
+    private const ushort NeedsScroll = 0xD8, ScreenShake = 0x04C5;
 
     private const int Normal = 0, Climbing = 1, Lifting = 2, LeavingByVine = 3, EnteringJar = 4, BeingEaten = 6, Dying = 7;
 
@@ -108,6 +109,12 @@ public sealed class Party
     private byte _star;
     private int _collisionHome = -1;
     private int _collisionDone;
+
+    // The camera of a vertical area while an enemy or item is handled as if it was near it
+    private int? _homeCamera;
+
+    /// <summary>Everybody's own view of the level.</summary>
+    public SplitScreen Split { get; } = new();
 
     public PlayMode Mode { get; private set; }
     public int Count { get; private set; }
@@ -168,12 +175,12 @@ public sealed class Party
         Hook("FrameCommon", DrawPlayers);
         Hook("HideSprites", () => _ram.ExtraSprites.Clear());
         Hook("HealthBar", DrawHealth);
-        Hook("ObjectStart", () => { FollowOut(); _inObjects = true; Switch(PlayerFor(_cpu.X)); });
-        Hook("ObjectsDone", () => { FollowOut(); _inObjects = false; Switch(Leader); });
+        Hook("ObjectStart", () => { ReturnCamera(); FollowOut(); _inObjects = true; Switch(PlayerFor(_cpu.X)); LendCamera(_cpu.X); });
+        Hook("ObjectsDone", () => { ReturnCamera(); FollowOut(); _inObjects = false; Switch(Leader); });
         Hook("CollisionNext", CollideWithNext);
         Hook("KillPlayer", () => _star = _ram.Read(Star));
         Hook("DyingBelow", () => { if (_cpu.A is > 2 and < 0x80) _cpu.A = 2; }); // can be further below than the game expects
-        Hook("VerticalScroll", FindLeader);
+        Hook("VerticalScroll", ScrollTall);
         Hook("DeathSound", KeepMusic);
         Hook("LoseLife", LosePlayer);
         Hook("AreaReset", DropItems);
@@ -212,6 +219,7 @@ public sealed class Party
     {
         Mode = PlayMode.Alone;
         Choosing = false;
+        StopSplit();
         _ram.SpriteBase = null;
         _ram.ExtraSprites.Clear();
     }
@@ -519,6 +527,7 @@ public sealed class Party
     private void Gather()
     {
         _arriving = ArrivalTime;
+        Split.Restart();
 
         for (var i = 0; i < Count; i++)
         {
@@ -586,7 +595,7 @@ public sealed class Party
                 if (Mode == PlayMode.Coop)
                 {
                     var (left, right) = _wide.View();
-                    StartBubble(i, (left + right) / 2, CameraY + 32);
+                    StartBubble(i, Split.Free ? PlayerX(Leader) - 48 : (left + right) / 2, (Split.Active ? PlayerY(Leader) - 80 : CameraY) + 32);
                 }
                 else
                 {
@@ -615,9 +624,11 @@ public sealed class Party
     /// <summary>A bubble always stays in the picture.</summary>
     private void PlaceBubble(int player, double x, double y)
     {
-        var (left, right) = _wide.View();
+        // With a view of its own it only has to stay in the area.
+        var (left, right) = Split.Free ? (Bounds.Position.X, Bounds.End.X) : _wide.View();
+        var (top, bottom) = Split.Active ? (Bounds.Position.Y, Bounds.End.Y) : (CameraY, CameraY + 240);
         _bubbleX[player] = Math.Clamp(x, left + 12, right - 28);
-        _bubbleY[player] = Math.Clamp(y, CameraY + 12, CameraY + 196);
+        _bubbleY[player] = Math.Clamp(y, top + 12, bottom - 44);
         SetPlace(player, (int)_bubbleX[player], (int)_bubbleY[player]);
     }
 
@@ -751,7 +762,7 @@ public sealed class Party
             return;
         }
 
-        if (_leadTime > 0 || Get(Leader, State) > Lifting)
+        if (Split.Free || _leadTime > 0 || Get(Leader, State) > Lifting)
         {
             return;
         }
@@ -814,6 +825,7 @@ public sealed class Party
 
         Leader = player;
         Switch(player);
+        FindFarLeader();
         _leadTime = Wide ? 30 : 90;
 
         // The leader is drawn with the game's own palette.
@@ -831,12 +843,19 @@ public sealed class Party
     /// <summary>Brings players who fell behind back to the leader.</summary>
     private void BringBack()
     {
+        if (Split.Free)
+        {
+            Array.Clear(_away);
+            return;
+        }
+
         var (left, right) = _wide.View();
+        var top = Split.Frame?.Views[0].Area.Position.Y ?? CameraY;
 
         for (var i = 0; i < Count; i++)
         {
             var x = PlayerX(i);
-            var y = PlayerY(i) - CameraY;
+            var y = PlayerY(i) - top;
             var inside = x > left - 16 && x < right && (Wide || (y > -32 && y < 240));
 
             if (i == Leader || !Alive(i) || inside)
@@ -889,7 +908,7 @@ public sealed class Party
         }
 
         var x = PlayerX(Leader);
-        return Mode != PlayMode.Coop || players == 0 ? x : Math.Clamp(sum / players, x - LeaderRoom, x + LeaderRoom);
+        return Mode != PlayMode.Coop || players == 0 || Split.Free ? x : Math.Clamp(sum / players, x - LeaderRoom, x + LeaderRoom);
     }
 
     /// <summary>
@@ -900,6 +919,7 @@ public sealed class Party
     {
         if (_ram.Read(ScrollLock) == 0)
         {
+            FindFarLeader();
             _cpu.A = (byte)Math.Clamp(Middle() - 0x78 - CameraX, -CameraSpeed, CameraSpeed);
         }
     }
@@ -938,12 +958,155 @@ public sealed class Party
         }
     }
 
+    // --- Everyone's own view -------------------------------------------------
+
+    /// <summary>The part of the area that can be shown.</summary>
+    private Godot.Rect2I Bounds
+    {
+        get
+        {
+            var extra = Math.Max(0, _wide.Extra);
+
+            if (_wide.InSubspace)
+            {
+                var (left, right) = _wide.View();
+                return new Godot.Rect2I(left, 0, right - left, 240);
+            }
+
+            if (Wide && _ram.Read(InSubspaceOrJar) == 0)
+            {
+                return new Godot.Rect2I(0, 0, WideLevel.LevelWidth(_ram), 240);
+            }
+
+            var jar = _ram.Read(InSubspaceOrJar) != 0;
+            var side = Math.Min(extra / 2, TallLevel.Furthest);
+            return new Godot.Rect2I(CameraX - side, 0, 256 + (side * 2), jar ? 240 : AreaHeight);
+        }
+    }
+
+    /// <summary>Works out what each view shows, and passes it on with the sprites of this frame.</summary>
+    private void MoveViews()
+    {
+        // The game finishes its own scrolling first.
+        if (!Split.Active && !Wide && _ram.Read(NeedsScroll) != 0)
+        {
+            return;
+        }
+
+        var seats = new Seat[Count];
+        var rocket = _ram.Read(InRocket) != 0;
+
+        for (var i = 0; i < Count; i++)
+        {
+            var who = rocket || Leaving(Leader) ? Leader : i;
+            var lost = who != Leader && !_bubble[who] && (_out[who] || Get(who, State) == Dying);
+            seats[i] = new Seat(PlayerX(who) + 8, PlayerY(who) + 8, lost, Get(who, InAir) == 0);
+        }
+
+        var sub = _ram.Read(InSubspaceOrJar);
+        var kind = sub == 2 && Wide ? SplitScreen.Subspace : Wide && sub == 0 ? SplitScreen.Wide : SplitScreen.Tall;
+        var frame = Split.Step(seats, Leader, Bounds, kind, CameraX, CameraY, (sbyte)_ram.Read(ScreenShake));
+        _wide.Views = frame?.Views;
+
+        if (frame != null)
+        {
+            _ram.ExtraSprites.Add(new ExtraSprite { Note = frame });
+        }
+    }
+
+    private void StopSplit()
+    {
+        Split.Stop();
+        _wide.Views = null;
+        _homeCamera = null;
+    }
+
+    private void SetCameraY(int y)
+    {
+        _ram.Write(CameraYHi, (byte)(y >> 8));
+        _ram.Write(CameraYLo, (byte)y);
+    }
+
+    /// <summary>
+    /// The game's own camera only has to be near the leader while everyone has their
+    /// own view. It scrolls a few pixels at a time, but whole screens can be skipped:
+    /// the level is drawn from its map then, and not from what was scrolled in.
+    /// </summary>
+    private void FindFarLeader()
+    {
+        if (!Split.Active || !Wide || _ram.Read(InSubspaceOrJar) != 0 || _ram.Read(ScrollLock) != 0)
+        {
+            return;
+        }
+
+        var pages = (int)Math.Round((PlayerX(Leader) - 0x78 - CameraX) / 256.0);
+        var page = Math.Clamp(_ram.Read(CameraHi) + pages, 0, Math.Min((int)_ram.Read(LastPage), 9));
+        _ram.Write(CameraHi, (byte)(page == Math.Min((int)_ram.Read(LastPage), 9) && _ram.Read(CameraLo) != 0 ? Math.Max(0, page - 1) : page));
+    }
+
+    /// <summary>In a vertical area the camera goes along with the leader, instead of from screen to screen.</summary>
+    private void ScrollTall()
+    {
+        if (Split.Active && _ram.Read(NeedsScroll) == 0)
+        {
+            SetCameraY(Math.Clamp(PlayerY(Leader) - 112, 0, Math.Max(0, Bounds.Size.Y - 240)));
+            _cpu.Return();
+        }
+        else
+        {
+            FindLeader();
+        }
+    }
+
+    /// <summary>
+    /// Vertical areas: the game draws, moves and removes everything by where it is on
+    /// its screen. For each enemy and item that is the closest view.
+    /// </summary>
+    private void LendCamera(int slot)
+    {
+        if (_wide.Views == null || Wide)
+        {
+            return;
+        }
+
+        var y = (short)((_ram.Read((ushort)(ObjectYHi + slot)) << 8) | _ram.Read((ushort)(ObjectYLo + slot)));
+        var (best, bestAway) = (CameraY, int.MaxValue);
+
+        foreach (var view in _wide.Views)
+        {
+            var top = Math.Clamp(view.Area.Position.Y, 0, Math.Max(0, Bounds.Size.Y - 240));
+            var away = Math.Abs(y + 8 - (top + 120));
+
+            if (away < bestAway)
+            {
+                (best, bestAway) = (top, away);
+            }
+        }
+
+        _homeCamera = CameraY;
+        SetCameraY(best);
+        _ram.LiftNow = best - _homeCamera.Value;
+    }
+
+    private void ReturnCamera()
+    {
+        if (_homeCamera is { } y)
+        {
+            SetCameraY(y);
+            _homeCamera = null;
+        }
+
+        _ram.LiftNow = 0;
+    }
+
     // --- Drawing -------------------------------------------------------------
 
     private void DrawPlayers()
     {
+        ReturnCamera();
         Switch(Leader);
         _ram.SpriteBase = null;
+        MoveViews();
 
         if (_ram.Read(InRocket) != 0)
         {
@@ -952,6 +1115,7 @@ public sealed class Party
 
         var sprites = new byte[256];
         var across = (short[])_ram.SpriteX.Clone();
+        var lifts = (short[])_ram.SpriteLift.Clone();
         var eyes = _ram.EyeSprite;
 
         for (var i = 0; i < 256; i++)
@@ -964,12 +1128,19 @@ public sealed class Party
             if (i != Leader && (!_out[i] || _bubble[i]))
             {
                 Switch(i);
-                var (x, y) = (PlayerX(i), PlayerY(i));
-                var (atX, atY) = InPicture(i);
-                SetPlace(i, atX, atY);
+                var camera = CameraY;
+
+                // As if the camera was there: the game can only draw on its own screen.
+                if (Split.Active && !Wide)
+                {
+                    SetCameraY(PlayerY(i) - 100);
+                    _ram.LiftNow = CameraY - camera;
+                }
+
                 PlaceOnScreen();
                 DrawPlayer();
-                SetPlace(i, x, y);
+                SetCameraY(camera);
+                _ram.LiftNow = 0;
             }
 
             AddMark(i);
@@ -985,18 +1156,8 @@ public sealed class Party
         }
 
         across.CopyTo(_ram.SpriteX, 0);
+        lifts.CopyTo(_ram.SpriteLift, 0);
         _ram.EyeSprite = eyes;
-    }
-
-    /// <summary>Where to show a player: at the edge if they are out of the picture.</summary>
-    private (int X, int Y) InPicture(int player)
-    {
-        var (left, right) = _wide.View();
-        var x = PlayerX(player);
-        var y = PlayerY(player);
-        var gone = x <= left - 16 || x >= right || (!Wide && (y <= CameraY - 32 || y >= CameraY + 240));
-
-        return gone && Alive(player) ? (Math.Clamp(x, left + 10, right - 26), Math.Clamp(y, CameraY + 12, CameraY + 196)) : (x, y);
     }
 
     private void AddMark(int player)
@@ -1006,8 +1167,8 @@ public sealed class Party
             return;
         }
 
-        var (x, y) = InPicture(player);
-        var kind = _bubble[player] ? MarkKind.Bubble : (x, y) == (PlayerX(player), PlayerY(player)) ? MarkKind.Name : MarkKind.Edge;
+        var (x, y) = (PlayerX(player), PlayerY(player));
+        var kind = _bubble[player] ? MarkKind.Bubble : MarkKind.Name;
         var top = kind == MarkKind.Name && (Get(player, Size) != 0 || Get(player, Ducking) != 0) ? 10 : 0;
         _ram.ExtraSprites.Add(new ExtraSprite { Note = new Mark(player, x - CameraX, y - CameraY - 1 + top, kind) });
     }
@@ -1040,6 +1201,7 @@ public sealed class Party
             {
                 X = _ram.SpriteX[i],
                 Y = _ram.Read(at),
+                Lift = _ram.SpriteLift[i],
                 Tile = tile,
                 Flags = flags,
                 Bank = tile < 0x40 && (tile & 1) == 0 ? _ram.Read(Graphics) : -1,
@@ -1068,6 +1230,7 @@ public sealed class Party
                     Y = (byte)(0x30 + (heart * 16)),
                     Tile = (byte)(heart < full ? 0xB8 : 0xBA),
                     Bank = -1,
+                    Hud = (byte)(i + 1),
                     Colors = new byte[] { White, color, 0x0F },
                 });
             }
@@ -1165,6 +1328,8 @@ public sealed class Party
     /// <summary>Only what the player who leaves the area holds goes along.</summary>
     private void DropItems()
     {
+        ReturnCamera();
+
         // The door out of Subspace ends the round of objects early.
         if (_inObjects)
         {

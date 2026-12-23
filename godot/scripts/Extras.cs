@@ -229,7 +229,17 @@ public sealed class Extras
     public void Set(ushort table, int slot, int value) => Ram.Write((ushort)(table + slot), (byte)value);
 
     /// <summary>Shows something with the frame the game is making now.</summary>
-    public void Show(object note) => Ram.ExtraSprites.Add(new ExtraSprite { Note = note });
+    public void Show(object note)
+    {
+        // Enemies in vertical areas are handled as if the camera was near them.
+        note = note switch
+        {
+            Picture picture => picture with { Y = picture.Y + Ram.LiftNow },
+            Points points => points with { Y = points.Y + Ram.LiftNow },
+            _ => note,
+        };
+        Ram.ExtraSprites.Add(new ExtraSprite { Note = note });
+    }
 
     public void OneUp()
     {

@@ -76,6 +76,7 @@ public sealed class DevTools
                 case "--shot-dir": _shotFolder = args[++i]; break;
                 case "--wav": _wavPath = args[++i]; break;
                 case "--key": AddKey(args[++i]); break;
+                case "--hold": AddHold(args[++i]); break;
                 case "--pad": AddPad(args[++i]); break;
                 case "--stick": AddStick(args[++i]); break;
                 case "--mouse": AddMouse(args[++i]); break;
@@ -197,6 +198,15 @@ public sealed class DevTools
     }
 
     // FRAME[-END]:ADDRESS=VALUE in hexadecimal; with an end, every frame until then.
+    // FRAME-END:PLAYER=BUTTONS, for the third and fourth player, as the game stores a controller.
+    private void AddHold(string text)
+    {
+        var (from, to, value) = Parse(text);
+        var parts = value.Split('=');
+        _script.Add((from, _ => GameSettings.Tested["test " + parts[0]] = Convert.ToByte(parts[1], 16)));
+        _script.Add((to, _ => GameSettings.Tested["test " + parts[0]] = 0));
+    }
+
     private void AddPoke(string text)
     {
         var (from, to, value) = Parse(text);
