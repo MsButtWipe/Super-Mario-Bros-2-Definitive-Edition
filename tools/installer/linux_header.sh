@@ -5,7 +5,7 @@
 #   ... --dir <folder>        installs into another folder
 #   ... --portable            only unpacks: no menu entry and no uninstaller
 #
-# Saves are in ~/.local/share/godot/app_userdata/SMB2 Godot and are never touched.
+# Saves are in ~/.local/share/godot/app_userdata/Super Mario Bros. 2 Definitive Edition and are never touched.
 set -eu
 NAME="@NAME@"; ID="@ID@"; SKIP=@LINES@; SUM=@SUM@
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -54,7 +54,7 @@ Terminal=false
 END
   QUOTED=$(printf '%s' "$DIR" | sed "s/'/'\\\\''/g"); QENTRY=$(printf '%s' "$ENTRY" | sed "s/'/'\\\\''/g")
   { echo '#!/bin/sh'
-    echo '# Removes the game. Saves in ~/.local/share/godot/app_userdata/SMB2 Godot stay.'
+    echo '# Removes the game. Saves in ~/.local/share/godot/app_userdata/Super Mario Bros. 2 Definitive Edition stay.'
     echo "cd '$QUOTED' || exit 1"
     printf 'rm -f --'
     printf " '%s'" @FILES@

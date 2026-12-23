@@ -107,7 +107,13 @@ time.sleep(15)
 adb("logcat", "-c")
 
 start()
-if not wait("rom_screen", red_corner):
+shown = wait("rom_screen", red_corner)
+if not shown and "wm_relaunch_resume_activity" in adb("logcat", "-d", "-b", "events"):
+    print("The phone installed its theme only now, and closed the game for it. Once more:")
+    failed.clear()
+    start()
+    shown = wait("rom_screen", red_corner)
+if not shown:
     # Without the first screen, nothing after it can work: say why instead.
     print("Running:", running() or "no")
     log = adb("logcat", "-d", "-b", "all")
