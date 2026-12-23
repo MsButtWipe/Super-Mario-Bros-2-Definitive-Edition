@@ -109,7 +109,7 @@ public partial class MenuOverlay
 
                 if (left > 0)
                 {
-                    Right($"{name} {Math.Ceiling(left * frames / Levels.NesRate)}", SelectedColor);
+                    Right($"{Language.T(name)} {Math.Ceiling(left * frames / Levels.NesRate)}", SelectedColor);
                 }
             }
         }

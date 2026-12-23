@@ -13,7 +13,7 @@ namespace Smb2Godot;
 public sealed class GameSettings
 {
     private const string Path = "user://settings.cfg";
-    private const int Version = 3;
+    private const int Version = 4;
 
     public static readonly Vector2I[] Sizes = { new(256, 240), new(320, 240), new(426, 240), new(256, 240) };
     public static readonly int[] FrameLimits = { 0, 60, 120, 144, 240 };
@@ -21,6 +21,7 @@ public sealed class GameSettings
 
     private static readonly (string Section, string Key, int Default, int Max)[] Definitions = new (string, string, int, int)[]
     {
+        ("game", "lang", 0, Language.Names.Length - 1),
         ("video", "mode", 0, 3),
         ("video", "hide_bars", 1, 1), // only on Android
         ("video", "size", 2, 3),
@@ -41,7 +42,7 @@ public sealed class GameSettings
         ("audio", "music_style", 0, 2),
         ("audio", "sfx_style", 0, 2),
         ("audio", "voices", 0, 1),
-        ("audio", "menu_bgm", 0, 1),
+        ("audio", "menu_bgm", 1, 1),
         ("audio", "when_not_focused", 1, 1),
         ("visuals", "text_shadows", 1, 1),
         ("visuals", "style", 0, 2),
@@ -426,6 +427,7 @@ public sealed class GameSettings
     /// <summary>Applies everything except the window's mode and size.</summary>
     public void Apply()
     {
+        Language.Use(this["game/lang"]);
         var size = this["video/size"];
         var smooth = this["video/visuals"] == 1 || this["visuals/scanlines"] > 0; // both need the window's own pixels
 
@@ -521,7 +523,9 @@ public sealed class GameSettings
 
     public void Reset()
     {
+        var language = this["game/lang"];
         ResetValues();
+        this["game/lang"] = language;
         WindowSize = new Vector2I(1278, 720);
         ApplyWindow();
         Apply();
@@ -654,6 +658,11 @@ public sealed class GameSettings
         foreach (var d in Definitions)
         {
             _values[d.Section + "/" + d.Key] = Math.Clamp(config.GetValue(d.Section, d.Key, d.Default).AsInt32(), 0, d.Max);
+        }
+
+        if (version < 4)
+        {
+            _values["audio/menu_bgm"] = 1; // it used to be off unless chosen
         }
 
         // Mouse play used to be a gameplay option.

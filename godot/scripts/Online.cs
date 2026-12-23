@@ -340,7 +340,7 @@ public partial class Online : Node
             if (Rejoining)
             {
                 Rejoining = false;
-                AddLine("BACK ONLINE", NoticeColor);
+                AddLine(Language.T("BACK ONLINE"), NoticeColor);
             }
 
             Changed?.Invoke();
@@ -368,7 +368,7 @@ public partial class Online : Node
         Rejoining = true;
         _tries = RejoinTries;
         _wait = RejoinWait;
-        AddLine("CONNECTION LOST. TRYING AGAIN...", NoticeColor);
+        AddLine(Language.T("CONNECTION LOST. TRYING AGAIN..."), NoticeColor);
         Changed?.Invoke();
     }
 
@@ -634,7 +634,7 @@ public partial class Online : Node
         if (isNew && _others.TryGetValue(by, out var other))
         {
             other.Level = null;
-            AddLine($"{other.Name} STARTED {Levels.Name(game.Level)}", NoticeColor);
+            AddLine(Language.T($"{other.Name} STARTED {Levels.Name(game.Level)}"), NoticeColor);
         }
 
         Changed?.Invoke();
@@ -652,7 +652,7 @@ public partial class Online : Node
     {
         if (_others.Remove(id, out var other))
         {
-            AddLine(other.Name + " LEFT", NoticeColor);
+            AddLine(Language.T(other.Name + " LEFT"), NoticeColor);
 
             if (Hosting && Picked != null && id == _pickedBy)
             {
@@ -695,7 +695,7 @@ public partial class Online : Node
 
                 if (version != Version)
                 {
-                    AddLine(name + " HAS ANOTHER VERSION", Colors.White);
+                    AddLine(Language.T(name + " HAS ANOTHER VERSION"), Colors.White);
                     return;
                 }
 
@@ -707,7 +707,7 @@ public partial class Online : Node
                 }
 
                 _others[id] = new Other { Name = name, Number = number };
-                AddLine(name + " JOINED", NoticeColor);
+                AddLine(Language.T(name + " JOINED"), NoticeColor);
 
                 if (Hosting)
                 {

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 namespace Smb2Godot;
 
@@ -75,6 +76,10 @@ public sealed class NesFont
     private readonly ImageTexture _texture;
     private readonly Rect2[] _glyphs = new Rect2[128];
 
+    // Letters of other languages, which can be higher: on their own picture
+    private readonly ImageTexture _letters;
+    private readonly Dictionary<char, Rect2> _places = new();
+
     public NesFont(byte[] chr)
     {
         var atlas = Image.CreateEmpty(16 * 8, 8 * 8, false, Image.Format.Rgba8);
@@ -119,6 +124,42 @@ public sealed class NesFont
         }
 
         _texture = ImageTexture.CreateFromImage(atlas);
+        _letters = ImageTexture.CreateFromImage(MakeLetters(atlas));
+    }
+
+    private Image MakeLetters(Image atlas)
+    {
+        const int columns = 16;
+        var rows = (NesLetters.All.Length + columns - 1) / columns;
+        var picture = Image.CreateEmpty(columns * 8, rows * NesLetters.Rows, false, Image.Format.Rgba8);
+        picture.Fill(new Color(1, 1, 1, 0));
+
+        for (var i = 0; i < NesLetters.All.Length; i++)
+        {
+            var letter = NesLetters.All[i];
+            var corner = new Vector2I(i % columns * 8, i / columns * NesLetters.Rows);
+            _places[letter[0]] = new Rect2(corner, 8, NesLetters.Rows);
+
+            if (letter[1] != ' ')
+            {
+                picture.BlitRect(atlas, (Rect2I)_glyphs[letter[1]], corner + new Vector2I(0, NesLetters.Above));
+            }
+
+            for (var y = 0; (y * 2) + 2 < letter.Length; y++)
+            {
+                var bits = Convert.ToByte(letter.Substring(2 + (y * 2), 2), 16);
+
+                for (var x = 0; x < 8; x++)
+                {
+                    if ((bits & (0x80 >> x)) != 0)
+                    {
+                        picture.SetPixel(corner.X + x, corner.Y + y, Colors.White);
+                    }
+                }
+            }
+        }
+
+        return picture;
     }
 
     private void AddGlyph(Image atlas, byte[] chr, char c, byte tile, ref int column, ref int row, bool decode = true)
@@ -167,26 +208,39 @@ public sealed class NesFont
         return c is ' ' or '-' or '?' or '.' or ',' or (>= '0' and <= '9') or (>= 'A' and <= 'Z') || Array.Exists(ExtraGlyphs, g => g.Character == c);
     }
 
-    public int TextWidth(string text, int scale = 1)
+    /// <summary>As wide as the text is in the chosen language, unless it is drawn exactly as it is.</summary>
+    public int TextWidth(string text, int scale = 1, bool exact = false)
     {
-        return text.Length * 8 * scale;
+        return (exact ? text : Language.T(text.ToUpperInvariant())).Length * 8 * scale;
     }
 
+    /// <summary>Draws a text in the chosen language and in capitals, or exactly as it is.</summary>
     public void Draw(CanvasItem canvas, string text, Vector2 position, Color color, int scale = 1, bool exact = false)
     {
         var x = position.X;
 
-        foreach (var raw in exact ? text : text.ToUpperInvariant())
+        foreach (var letter in exact ? text : Language.T(text.ToUpperInvariant()))
         {
-            var c = raw < 128 ? raw : '?';
-
-            if (c != ' ' && _glyphs[c].Size.X > 0)
+            if (_places.TryGetValue(letter, out var place))
             {
                 canvas.DrawTextureRectRegion(
-                    _texture,
-                    new Rect2(x, position.Y, 8 * scale, 8 * scale),
-                    _glyphs[c],
+                    _letters,
+                    new Rect2(x, position.Y - (NesLetters.Above * scale), 8 * scale, NesLetters.Rows * scale),
+                    place,
                     color);
+            }
+            else
+            {
+                var c = letter < 128 ? letter : '?';
+
+                if (c != ' ' && _glyphs[c].Size.X > 0)
+                {
+                    canvas.DrawTextureRectRegion(
+                        _texture,
+                        new Rect2(x, position.Y, 8 * scale, 8 * scale),
+                        _glyphs[c],
+                        color);
+                }
             }
 
             x += 8 * scale;

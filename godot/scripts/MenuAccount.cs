@@ -287,7 +287,7 @@ public partial class MenuOverlay
 
     private void DrawLines(string text, int y, Color color)
     {
-        foreach (var line in text.Split('\n'))
+        foreach (var line in Wrapped(text, 27))
         {
             DrawCentered(line, y, color);
             y += 10;

@@ -642,7 +642,7 @@ public partial class MenuOverlay : Node2D
 
         if (_mode == PlayMode.Turns)
         {
-            note += " PRESS JUMP TWICE TO SHARE CONTROLS.";
+            note += "\nPRESS JUMP TWICE TO SHARE CONTROLS.";
         }
 
         DrawNote(note.Trim(), 146, DimColor);
@@ -651,37 +651,14 @@ public partial class MenuOverlay : Node2D
     /// <summary>A longer text, in lines of whole words.</summary>
     private void DrawNote(string text, int y, Color color, int letters = 27)
     {
-        foreach (var line in text.Split('\n').SelectMany(part => Wrapped(part, letters)))
+        foreach (var line in Wrapped(text, letters))
         {
             DrawCentered(line, y, color);
             y += 10;
         }
     }
 
-    private static List<string> Wrapped(string text, int letters)
-    {
-        var lines = new List<string> { "" };
-
-        foreach (var word in text.Split(' '))
-        {
-            var rest = word;
-
-            if (lines[^1] != "" && lines[^1].Length + 1 + rest.Length > letters)
-            {
-                lines.Add("");
-            }
-
-            for (; rest.Length > letters; rest = rest[letters..])
-            {
-                lines[^1] = rest[..letters];
-                lines.Add("");
-            }
-
-            lines[^1] += (lines[^1] == "" ? "" : " ") + rest;
-        }
-
-        return lines;
-    }
+    private static List<string> Wrapped(string text, int letters) => Language.Lines(text, letters);
 
     /// <summary>On the join page every device's jump button adds a player.</summary>
     private bool HandleJoining(InputEvent @event)
@@ -769,6 +746,7 @@ public partial class MenuOverlay : Node2D
         {
             "VIDEO" => new List<MenuItem>
             {
+                Choice("LANGUAGE", "game/lang", "WHAT MENUS ARE WRITTEN IN", Language.Names),
                 Choice("MODE", "video/mode", "HOW THE WINDOW IS SHOWN", new[] { "WINDOWED", "MAXIMIZED", "BORDERLESS", "FULLSCREEN" }, _settings.ApplyWindow),
                 Choice("HIDE PHONE BARS", "video/hide_bars", "SWIPE FROM THE EDGE FOR THEM", OnOff, _settings.ApplyWindow),
                 Choice("SIZE", "video/size", "SHAPE OF THE PICTURE", new[] { "NES", "SPECIAL", "16:9", "UNLOCKED" }),
@@ -1799,10 +1777,16 @@ public partial class MenuOverlay : Node2D
 
         if (_messageTime > 0)
         {
-            var width = _font.TextWidth(_message);
-            var corner = new Vector2(CenterX(_message), 222);
-            DrawRect(new Rect2(corner - new Vector2(6, 5), new Vector2(width + 12, 18)), new Color(0, 0, 0, 0.85f));
-            DrawText(_message, corner, TextColor);
+            var lines = Wrapped(_message, 30);
+            var width = lines.Max(l => _font.TextWidth(l));
+            var top = 222 - ((lines.Count - 1) * 10);
+            DrawRect(new Rect2(((256 - width) / 2) - 6, top - 5, width + 12, 8 + (lines.Count * 10)), new Color(0, 0, 0, 0.85f));
+
+            foreach (var line in lines)
+            {
+                DrawCentered(line, top, TextColor);
+                top += 10;
+            }
         }
     }
 
@@ -1940,13 +1924,13 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Character:
-                DrawPanel(new Rect2(56, 62, 144, ListY + (_items.Count * ListSpacing) - 60));
+                DrawPanel(PausePanel);
                 DrawCentered("CHARACTER", 76, SelectedColor);
                 DrawList();
                 break;
 
             case Page.Pause:
-                DrawPanel(new Rect2(56, 62, 144, ListY + (_items.Count * ListSpacing) - 60));
+                DrawPanel(PausePanel);
                 DrawCentered("PAUSED", 76, SelectedColor);
                 DrawList();
                 break;
@@ -2016,6 +2000,16 @@ public partial class MenuOverlay : Node2D
         DrawSetTransform(Vector2.Zero);
     }
 
+    /// <summary>As wide as its longest text needs.</summary>
+    private Rect2 PausePanel
+    {
+        get
+        {
+            var width = Math.Clamp(_items.Max(i => _font.TextWidth(i.Label)) + 40, 144, 232);
+            return new Rect2(128 - (width / 2), 62, width, ListY + (_items.Count * ListSpacing) - 60);
+        }
+    }
+
     private void DrawPanel(Rect2 area)
     {
         DrawRect(area, new Color(0, 0, 0));
@@ -2039,12 +2033,18 @@ public partial class MenuOverlay : Node2D
         for (var i = 0; i < _items.Count; i++)
         {
             var player = _page == Page.Join && i < Party.MaxPlayers;
-            var label = player ? _items[i].Value() : _items[i].Label;
+            var label = Language.T(player ? _items[i].Value() : _items[i].Label);
 
             if (!player && _items[i].Value?.Invoke() is { } value && (value != "" || _items[i].Field))
             {
                 var room = _items[i].Field ? Math.Min(18, (ListWidth / 8) - 5 - label.Length) : _items[i].Letters;
-                label += ": " + (value == "" ? "-" : HasBigButtons ? value.ToUpperInvariant() : Fit(value.ToUpperInvariant(), room, i == _selected));
+                var set = Language.T(value.ToUpperInvariant());
+                label += ": " + (value == "" ? "-" : HasBigButtons ? set : Fit(set, Math.Max(room, 6), i == _selected));
+            }
+
+            if (!HasBigButtons)
+            {
+                label = Fit(label, 28, i == _selected);
             }
 
             if (HasBigButtons)
@@ -2066,9 +2066,9 @@ public partial class MenuOverlay : Node2D
 
         if (_page is Page.Multiplayer or Page.Local or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
         {
-            var lines = _items[_selected].Help.Split('\n');
+            var lines = Wrapped(_items[_selected].Help, Language.Now == 0 ? 30 : 23); // inside the title's frame
 
-            for (var i = 0; i < lines.Length; i++)
+            for (var i = 0; i < lines.Count; i++)
             {
                 DrawCentered(lines[i], (_page switch { Page.RunType => 134, _ => 144 }) + (i * 10), DimColor);
             }
@@ -2080,7 +2080,7 @@ public partial class MenuOverlay : Node2D
         DrawPanel(Panel);
 
         var header = _selected < 0 ? SelectedColor : TextColor;
-        DrawCentered(Tabs[_tab], HeaderY, header);
+        DrawCentered(Fit(Language.T(Tabs[_tab]), 23, true), HeaderY, header);
 
         if (Tabs.Length > 1)
         {
@@ -2108,7 +2108,12 @@ public partial class MenuOverlay : Node2D
         var help = _rebinding
             ? (ControllerTab ? "PRESS A BUTTON - ESC EMPTIES" : "PRESS A KEY - ESC EMPTIES")
             : _selected < 0 ? _page == Page.Modifiers ? "ACHIEVEMENTS HAVE TO WAIT" : Tabs.Length > 1 ? "LEFT OR RIGHT CHANGES TAB" : "" : _sure >= 0 ? "WARNING! THIS DELETES DATA!" : _items[_selected].Help;
-        DrawCentered(help, 206, DimColor);
+        var lines = Wrapped(help, 27);
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            DrawCentered(lines[i], 206 - ((lines.Count - 1) * 5) + (i * 10), DimColor);
+        }
     }
 
     private void DrawRow(int index, int y)
@@ -2124,14 +2129,14 @@ public partial class MenuOverlay : Node2D
 
         if (item.Binding != null)
         {
-            DrawText(item.Label, new Vector2(LabelX, y), color);
+            DrawText(Scrolled(Language.T(item.Label), 8, selected), new Vector2(LabelX, y), color);
             var bindings = _settings.Bindings(item.Binding, ControllerTab);
 
             for (var slot = 0; slot < 2; slot++)
             {
                 var active = selected && slot == _slot;
                 var name = active && _rebinding ? "..." : BindingName(bindings[slot]);
-                DrawText(Shorten(name, 8), new Vector2(SlotX[slot], y), active ? SelectedColor : TextColor);
+                DrawText(Shorten(Language.T(name.ToUpperInvariant()), 8), new Vector2(SlotX[slot], y), active ? SelectedColor : TextColor);
             }
 
             return;
@@ -2147,9 +2152,9 @@ public partial class MenuOverlay : Node2D
             }
         }
 
-        var value = item.Value?.Invoke() ?? "";
-        var letters = item.Slider != null || value == "" ? LineLetters : LineLetters - 1 - value.Length;
-        DrawText(Scrolled(item.Label, letters, selected), new Vector2(LabelX, y), color);
+        var value = Fit(Language.T(item.Value?.Invoke() ?? ""), 15, selected);
+        var letters = item.Slider != null ? 14 : value == "" ? LineLetters : LineLetters - 1 - value.Length;
+        DrawText(Scrolled(Language.T(item.Label), letters, selected), new Vector2(LabelX, y), color);
         var left = ValueRight - _font.TextWidth(value);
         DrawText(value, new Vector2(left, y), index == _sure ? WarningColor : color);
 

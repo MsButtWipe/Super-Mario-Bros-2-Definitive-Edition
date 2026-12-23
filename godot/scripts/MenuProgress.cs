@@ -298,8 +298,8 @@ public partial class MenuOverlay
             var best = Saves.BestTime(null, warp);
             var y = warp ? 158 : 146;
             DrawText(warp ? "ANY%" : "WARPLESS", new Vector2(46, y), DimColor);
-            DrawText(Levels.Time(best), new Vector2(118, y), TextColor);
-            DrawMedals(new Vector2(185, y), Levels.Medal(best, Levels.GoldFrames(null, warp)));
+            DrawText(Levels.Time(best), new Vector2(MathF.Max(118, 54 + _font.TextWidth("WARPLESS")), y), TextColor);
+            DrawMedals(new Vector2(MathF.Max(185, 121 + _font.TextWidth("WARPLESS")), y), Levels.Medal(best, Levels.GoldFrames(null, warp)));
         }
     }
 
@@ -422,7 +422,7 @@ public partial class MenuOverlay
             Line("GOAL", ChallengeSource.Target(plan.Level).ToString(), 78, TextColor);
             Line("BEST", Saves.Get($"challenge/{name}.score").ToString(), 92, TextColor);
             DrawText("ACE COINS", new Vector2(56, 110), DimColor);
-            DrawCoins(new Vector2(150, 110), Saves.Get($"challenge/{name}.coins"));
+            DrawCoins(new Vector2(150, _font.TextWidth("ACE COINS") > 88 ? 120 : 110), Saves.Get($"challenge/{name}.coins"));
         }
         else if (plan.Kind == RunKind.EggHunt)
         {

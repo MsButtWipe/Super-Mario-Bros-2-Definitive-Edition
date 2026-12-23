@@ -153,6 +153,7 @@ public partial class Main : Node2D
 
         GetWindow().Title = "Super Mario Bros. 2 Definitive Edition";
         _settings.Load();
+        Language.Use(_settings["game/lang"]);
         _settings.Attach(GetWindow());
         GetWindow().SizeChanged += _settings.OnWindowResized;
 
@@ -249,6 +250,8 @@ public partial class Main : Node2D
             var parts = setting.Split('=');
             _settings[parts[0]] = int.Parse(parts[1]);
         }
+
+        Language.Use(_settings["game/lang"]);
 
         // Not in every test
         if (!_dev.Turbo || _dev.UpdateServer != null)
@@ -958,7 +961,7 @@ public partial class Main : Node2D
 
     private void ShowRomPrompt()
     {
-        var prompt = new RomPrompt { Accounts = _accounts, Transfer = _transfer, Nearby = _nearby };
+        var prompt = new RomPrompt { Settings = _settings, Accounts = _accounts, Transfer = _transfer, Nearby = _nearby };
         prompt.Got += Use;
         prompt.Again += () =>
         {

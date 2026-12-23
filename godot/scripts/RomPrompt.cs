@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Smb2Godot;
@@ -18,6 +19,7 @@ public partial class RomPrompt : CanvasLayer
     private bool _looking;
     private int _step; // an answer that comes after the page was left doesn't count
 
+    public GameSettings Settings { get; init; }
     public Accounts Accounts { get; init; }
     public ImportTransfer Transfer { get; init; }
     public NearbyCopy Nearby { get; init; }
@@ -63,7 +65,7 @@ public partial class RomPrompt : CanvasLayer
     {
         if (_looking)
         {
-            _problem.Text = Nearby.Size > 0 ? $"Copying... {Nearby.Percent}%" : " ";
+            _problem.Text = Nearby.Size > 0 ? Language.T("Copying... {0}%").Replace("{0}", Nearby.Percent.ToString()) : " ";
         }
 
         // Up, so that a phone's keyboard doesn't cover what is typed
@@ -84,7 +86,7 @@ public partial class RomPrompt : CanvasLayer
         _box.AddThemeConstantOverride("separation", 12);
         _center.AddChild(_box);
         _box.AddChild(Text("Super Mario Bros. 2 Definitive Edition", 30));
-        _box.AddChild(Text(text, 18));
+        _box.AddChild(Text(Paragraphs(text), 18));
     }
 
     private void EndPage()
@@ -112,22 +114,49 @@ public partial class RomPrompt : CanvasLayer
 
     private void AddButton(string text, Action action)
     {
-        var button = new Button { Text = text, CustomMinimumSize = new Vector2(300, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+        var button = new Button { Text = Language.T(text), CustomMinimumSize = new Vector2(300, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
         button.AddThemeFontSizeOverride("font_size", 20);
         button.Pressed += action;
         _box.AddChild(button);
+    }
+
+    private void AddLanguages()
+    {
+        var list = new OptionButton { CustomMinimumSize = new Vector2(300, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, Alignment = HorizontalAlignment.Center };
+        list.AddThemeFontSizeOverride("font_size", 20);
+
+        foreach (var name in Language.Names)
+        {
+            list.AddItem(name);
+        }
+
+        list.Selected = Language.Now;
+        list.ItemSelected += chosen =>
+        {
+            Settings["game/lang"] = (int)chosen;
+            Settings.Save();
+            Language.Use((int)chosen);
+            ShowStart();
+        };
+        _box.AddChild(list);
     }
 
     private LineEdit AddField(string text, int length, bool secret)
     {
         var field = new LineEdit
         {
-            PlaceholderText = text, MaxLength = length, Secret = secret, CustomMinimumSize = new Vector2(300, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+            PlaceholderText = Language.T(text), MaxLength = length, Secret = secret, CustomMinimumSize = new Vector2(300, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
             VirtualKeyboardType = secret ? LineEdit.VirtualKeyboardTypeEnum.Password : LineEdit.VirtualKeyboardTypeEnum.Default,
         };
         field.AddThemeFontSizeOverride("font_size", 20);
         _box.AddChild(field);
         return field;
+    }
+
+    /// <summary>In the chosen language, and in lines that fit.</summary>
+    private static string Paragraphs(string text)
+    {
+        return string.Join('\n', text.Split('\n').SelectMany(line => Language.Wrapped(Language.T(line), Language.Now != 0 && line.Length > 0 && Language.T(line)[0] >= 0x3000 ? 40 : 70)));
     }
 
     private static Label Text(string text, int size)
@@ -140,10 +169,11 @@ public partial class RomPrompt : CanvasLayer
     private void ShowStart()
     {
         StartPage(ByFolder
-            ? "To play, put your own Super Mario Bros. 2 (USA) NES ROM in this game's folder.\nIt is in the Files app, under On My iPhone or On My iPad."
+            ? "To play, put your own Super Mario Bros. 2 (USA) NES ROM in this game's folder. It is in the Files app, under On My iPhone or On My iPad."
             : "To play, choose your own Super Mario Bros. 2 (USA) NES ROM." + (Touch.Phone ? "" : "\nYou can also drop the file onto this window."));
         AddButton(ByFolder ? "Look again" : "Choose ROM...", ByFolder ? () => Again?.Invoke() : Browse);
         AddButton("Other devices", ShowDevices);
+        AddLanguages();
         EndPage();
     }
 
@@ -151,7 +181,7 @@ public partial class RomPrompt : CanvasLayer
     {
         if (!Accounts.SignedIn)
         {
-            StartPage("Do you already play on another device? Log in to the\nButt Wipe Account you use there to bring your ROM here.");
+            StartPage("Do you already play on another device? Log in to the Butt Wipe Account you use there to bring your ROM here.");
             _name = AddField("Name", 16, false);
             _password = AddField("Password", 64, true);
             _name.TextSubmitted += _ => _password.GrabFocus();
@@ -163,8 +193,8 @@ public partial class RomPrompt : CanvasLayer
         }
 
         StartPage(Transfer.Imported
-            ? "Your other device has the ROM. Get it over the same Wi-Fi,\nor from the Google Drive you linked there."
-            : "This account has no ROM on another device yet.\nIf your other device has it, log in there too.");
+            ? "Your other device has the ROM. Get it over the same Wi-Fi, or from the Google Drive you linked there."
+            : "This account has no ROM on another device yet. If your other device has it, log in there too.");
 
         if (Transfer.Linked)
         {
@@ -213,13 +243,13 @@ public partial class RomPrompt : CanvasLayer
 
     private void SetWaiting(bool waiting)
     {
-        _problem.Text = waiting ? "Please wait..." : " ";
+        _problem.Text = waiting ? Language.T("Please wait...") : " ";
 
         foreach (var child in _box.GetChildren())
         {
             if (child is Button button)
             {
-                button.Disabled = waiting && button.Text != "Back";
+                button.Disabled = waiting && button.Text != Language.T("Back");
             }
         }
     }
@@ -261,7 +291,7 @@ public partial class RomPrompt : CanvasLayer
 
     private void FromWifi() => Do(Transfer.Refresh, () =>
     {
-        StartPage("Looking for your other device...\nOpen the game there and choose Extras, Account, Other Devices, Send Over Wi-Fi.");
+        StartPage("Looking for your other device... Open the game there and choose Extras, Account, Other Devices, Send Over Wi-Fi.");
         AddButton("Cancel", ShowDevices);
         EndPage();
 
@@ -305,7 +335,7 @@ public partial class RomPrompt : CanvasLayer
 
     public void ShowProblem(string text)
     {
-        _problem.Text = text;
+        _problem.Text = Paragraphs(text);
 
         if (!Touch.Phone)
         {
@@ -329,7 +359,7 @@ public partial class RomPrompt : CanvasLayer
             UseNativeDialog = true,
             // Android doesn't know .nes files, and would show them grey.
             Filters = Touch.Phone ? Array.Empty<string>() : new[] { "*.nes ; NES ROM" },
-            Title = "Choose your Super Mario Bros. 2 ROM",
+            Title = Language.T("Choose your Super Mario Bros. 2 ROM"),
         };
 
         dialog.FileSelected += path => { dialog.QueueFree(); Chosen?.Invoke(path); };

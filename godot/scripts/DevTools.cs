@@ -56,6 +56,7 @@ public sealed class DevTools
             switch (args[i])
             {
                 case "--rom": RomPath = args[++i]; break;
+                case "--report-texts": Language.Missing = text => GD.Print("No translation: " + text); break;
                 case "--no-rom": NoRom = true; break;
                 case "--account-server": AccountServer = args[++i]; break;
                 case "--drive-server": DriveServer = args[++i]; break;

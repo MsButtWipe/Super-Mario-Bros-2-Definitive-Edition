@@ -318,7 +318,7 @@ public partial class MenuOverlay
 
         var note = _page switch
         {
-            Page.Host => "THE OTHERS JOIN WITH A CODE. IT KEEPS YOUR IP OUT OF SIGHT, BUT SOMEONE DETERMINED COULD STILL FIND IT. "
+            Page.Host => "THE OTHERS JOIN WITH A CODE. IT KEEPS YOUR IP OUT OF SIGHT, BUT SOMEONE DETERMINED COULD STILL FIND IT.\n"
                 + $"OVER THE INTERNET, YOUR ROUTER HAS TO FORWARD UDP PORT {_settings.OnlinePort} TO THIS DEVICE.",
             Page.Code => "TYPE OR PASTE THE CODE FROM THE PLAYER WHO HOSTS. AN IP ADDRESS WORKS TOO.",
             Page.Wifi when !Net.Finder.HasNetwork => OnlineErrorText("no_network"),
@@ -536,6 +536,12 @@ public partial class MenuOverlay
         }
     }
 
+    /// <summary>These have little room, so longer words become signs.</summary>
+    private static string LastRowText(string english)
+    {
+        return Language.T(english) is { Length: <= 6 } text ? text : english switch { "SPACE" => "_", "DELETE" => "←", "SHIFT" => "↑", _ => "OK" };
+    }
+
     private void DrawTyping(Rect2 view)
     {
         var cursor = Time.GetTicksMsec() / 400 % 2 == 0 ? "_" : " ";
@@ -544,8 +550,9 @@ public partial class MenuOverlay
         {
             // A line at the bottom, so the game can still be seen
             DrawRect(new Rect2(view.Position.X, 206, view.Size.X, 14), new Color(0, 0, 0, 0.75f));
-            var room = (int)(view.Size.X - 16) / 8 - 6;
-            DrawText("SAY: " + (_typed.Length > room ? _typed[^room..] : _typed) + cursor, new Vector2(view.Position.X + 8, 209), TextColor);
+            var say = Language.T("SAY: {0}").Replace("{0}", "");
+            var room = (int)(view.Size.X - 16) / 8 - say.Length - 1;
+            _font.Draw(this, say + (_typed.Length > room ? _typed[^room..] : _typed) + cursor, new Vector2(view.Position.X + 8, 209), TextColor, 1, true);
         }
         else
         {
@@ -553,7 +560,7 @@ public partial class MenuOverlay
             DrawCentered(_typingTitle, 40, SelectedColor);
             var text = _typingHidden ? new string('*', _typed.Length) : _typed;
             text = (text.Length > 24 ? text[^24..] : text) + cursor;
-            _font.Draw(this, text, new Vector2(CenterX(text), 64), TextColor, 1, true);
+            _font.Draw(this, text, new Vector2((256 - _font.TextWidth(text, 1, true)) / 2, 64), TextColor, 1, true);
         }
 
         if (!_letters)
@@ -578,12 +585,12 @@ public partial class MenuOverlay
         for (var i = 0; i < 3; i++)
         {
             var selected = _letterRow == LetterRows.Length && LastRowIndex == i;
-            DrawText((_typingExact ? ExactLastRow : LastRow)[i], new Vector2(LetterX + 4 + (i * 56), LetterY + (LetterRows.Length * LetterStep)), selected ? SelectedColor : TextColor);
+            DrawText(LastRowText((_typingExact ? ExactLastRow : LastRow)[i]), new Vector2(LetterX + 4 + (i * 56), LetterY + (LetterRows.Length * LetterStep)), selected ? SelectedColor : TextColor);
         }
 
         if (!Chatting)
         {
-            DrawCentered("TYPE, OR CHOOSE LETTERS", 206, DimColor);
+            DrawNote("TYPE, OR CHOOSE LETTERS", 201, DimColor);
         }
     }
 
@@ -605,10 +612,11 @@ public partial class MenuOverlay
 
             if (!_letters || !Chatting)
             {
-                foreach (var part in Wrapped(line.Text, letters).AsEnumerable().Reverse())
+                foreach (var part in Language.Wrapped(line.Text, letters).AsEnumerable().Reverse())
                 {
-                    DrawRect(new Rect2(view.Position.X + 6, y - 2, _font.TextWidth(part) + 4, 12), new Color(0, 0, 0, 0.6f));
-                    DrawText(part, new Vector2(view.Position.X + 8, y), line.Color);
+                    DrawRect(new Rect2(view.Position.X + 6, y - 2, _font.TextWidth(part, 1, true) + 4, 12), new Color(0, 0, 0, 0.6f));
+                    _font.Draw(this, part, new Vector2(view.Position.X + 9, y + 1), ShadowColor, 1, true);
+                    _font.Draw(this, part, new Vector2(view.Position.X + 8, y), line.Color, 1, true);
                     y -= 12;
                 }
             }

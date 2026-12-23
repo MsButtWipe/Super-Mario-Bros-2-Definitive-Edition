@@ -629,7 +629,7 @@ public partial class Touch : CanvasLayer
                     switch (Option("labels"))
                     {
                         case 0: Write(control, at, 2 * size, mark); break;
-                        case 1: Write(control == Jump ? "JUMP" : "RUN", at, Math.Min(1, (radius - 1) / 16), mark); break;
+                        case 1: Write(control == Jump ? "JUMP" : "RUN", at, 1, mark, (radius - 1) * 2); break;
                     }
 
                     break;
@@ -637,8 +637,9 @@ public partial class Touch : CanvasLayer
         }
     }
 
-    private void Write(string text, Vector2 middle, float size, Color color)
+    private void Write(string text, Vector2 middle, float size, Color color, float width = float.MaxValue)
     {
+        size = Math.Min(size, width / Font.TextWidth(text));
         // The letters leave the right and bottom edge of their squares empty.
         _pad.DrawSetTransform((middle - (new Vector2(Font.TextWidth(text) - 1, 7) * size / 2)).Round(), 0, Vector2.One * size);
         Font.Draw(_pad, text, Vector2.Zero, color);
