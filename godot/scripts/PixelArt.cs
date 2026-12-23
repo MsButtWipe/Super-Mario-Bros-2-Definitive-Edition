@@ -34,6 +34,10 @@ public static class PixelArt
             "k300828 wf8f8f8 sd8b8c8 rf0e0e8",
             "k401030 wffffff se0c0d0 rf8e8f0",
         },
+        ["hud_life"] = new[] { "k000000 rd82800 wfefefe sfefefe", "k000000 re01818 wf8f8f8 sf8d8a8", "k000000 rf03028 wffffff sffe0b0" },
+        ["hud_coin"] = new[] { "k000000 yf0bc3c wfefefe s886600", "k000000 yf8c020 wf8f8c0 sc07800", "k000000 yffd038 wffffd0 sd89010" },
+        ["hud_cherry"] = new[] { "k000000 rd82800 sd82800 wfefefe g00a800", "k000000 re02020 s981010 wf8c8c8 g20a030", "k000000 rf83840 sb82028 wffd8d8 g40c048" },
+        ["hud_clock"] = new[] { "k000000 wfefefe", "k000000 wf8f8f8", "k000000 wffffff" },
         ["robirdo"] = new[]
         {
             "k000000 rff38c0 sff38c0 yffb8d8 wfefefe g626262 of73910",
@@ -44,6 +48,55 @@ public static class PixelArt
 
     private static readonly Dictionary<string, string[]> Art = new()
     {
+        // Beside the numbers of the modern HUD
+        ["hud_life"] = new[]
+        {
+            "..kkkkk..",
+            ".krrwrrk.",
+            "krrwwwrrk",
+            "kwrrwrrwk",
+            "kwwrrrwwk",
+            ".kkkkkkk.",
+            ".kskskwk.",
+            ".kwwwwwk.",
+            "..kkkkk..",
+        },
+        ["hud_coin"] = new[]
+        {
+            "..kkkkk..",
+            ".kwyyysk.",
+            ".kwykysk.",
+            ".kwykysk.",
+            ".kwykysk.",
+            ".kwykysk.",
+            ".kwykysk.",
+            ".kyyyssk.",
+            "..kkkkk..",
+        },
+        ["hud_cherry"] = new[]
+        {
+            "....kkkk.",
+            "...kggk..",
+            "..kgkgk..",
+            ".kgk.kgk.",
+            "kkkkkkkkk",
+            "krrkkrrrk",
+            "kwrrkwrrk",
+            "krrskrrsk",
+            ".kkk.kkk.",
+        },
+        ["hud_clock"] = new[]
+        {
+            "...kkk...",
+            ".kkwwwkk.",
+            ".kwwkwwk.",
+            "kwwwkwwwk",
+            "kwwwkkwwk",
+            "kwwwwwwwk",
+            ".kwwwwwk.",
+            ".kkwwwkk.",
+            "...kkk...",
+        },
         ["coin"] = new[]
         {
             "....kkkkkk....",

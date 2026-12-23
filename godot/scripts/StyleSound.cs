@@ -294,6 +294,10 @@ public sealed class StyleSound
                 _gba[1]?.Play(sound switch { Intro.Sound.Skid => 223, Intro.Sound.LogoOut => 257, Intro.Sound.LogoLands => 248, Intro.Sound.Voice => 258, _ => 259 });
                 break;
 
+            case Intro.Sound.Skid:
+                Squeak();
+                break;
+
             case Intro.Sound.LogoOut:
                 ram.Write(Queues + Effect1, ThrowSound);
                 break;
@@ -306,10 +310,56 @@ public sealed class StyleSound
         _introPlays = ram.Read(MusicPlaying) != 0; // so that it starts by itself the first time
     }
 
+    // --- Skidding ------------------------------------------------------------
+
+    private const ushort PlayerState = 0x50, InAir = 0x99, SpeedX = 0x3C, Held = 0xF7;
+    private const int SkidSpeed = 0x0C, SkidSong = 223, SkidStep = 1800;
+    private static readonly float[] SkidNotes = { 1976, 2637, 2217, 2960 };
+    private int _skidLeft;
+    private double _skidPhase;
+    private bool _skids;
+
+    private void Squeak() => _skidLeft = SkidStep * SkidNotes.Length;
+
+    // Holding the other way than where one still slides to, on the ground
+    private void ListenForSkid(CpuMemory ram, bool inLevel)
+    {
+        var speed = (sbyte)ram.Read(SpeedX);
+        var held = ram.Read(Held) & 3;
+        var skids = inLevel && ram.Read(PlayerState) == 0 && ram.Read(InAir) == 0 && ((speed >= SkidSpeed && held == 2) || (speed <= -SkidSpeed && held == 1));
+
+        if (skids && !_skids && _settings["audio/skid_sfx"] == 1)
+        {
+            Report?.Invoke("skid");
+
+            if (_effectStyle == Styles.Advance)
+            {
+                _gba[1]?.Play(SkidSong);
+            }
+            else
+            {
+                Squeak();
+            }
+        }
+
+        _skids = skids;
+    }
+
+    // Neither the NES nor the SNES game has a sound for it.
+    private void AddSkid(float[] samples, float volume)
+    {
+        for (var i = 0; i < samples.Length && _skidLeft > 0; i++, _skidLeft--)
+        {
+            var done = (SkidStep * SkidNotes.Length) - _skidLeft;
+            _skidPhase += SkidNotes[done / SkidStep] / Apu.SampleRate;
+            samples[i] += ((_skidPhase % 1) < 0.5 ? 0.05f : -0.05f) * volume * (1 - (done % SkidStep / (float)SkidStep * 0.7f));
+        }
+    }
+
     // --- Each frame ----------------------------------------------------------
 
     /// <summary>After every frame, also those that make no sound.</summary>
-    public void Tick()
+    public void Tick(bool inLevel)
     {
         Choose();
 
@@ -332,6 +382,7 @@ public sealed class StyleSound
         }
 
         _paused = paused;
+        ListenForSkid(ram, inLevel);
 
         var crouched = ram.Read(CrouchTime) == FullCrouch;
 
@@ -402,7 +453,7 @@ public sealed class StyleSound
     // --- Mixing --------------------------------------------------------------
 
     /// <summary>Adds the music and the sounds to what the NES played.</summary>
-    public void Mix(float[] samples, float music, float effects)
+    public void Mix(float[] samples, float music, float effects, float rate = 1)
     {
         if (_side.Length != samples.Length)
         {
@@ -414,13 +465,64 @@ public sealed class StyleSound
         // The music waits while the game is paused.
         if (!_paused)
         {
-            Add(_snes[0], samples, music);
-            Add(_gba[0], samples, music);
+            if (rate != 1 && (_snes[0] != null || _gba[0] != null))
+            {
+                AddAtRate(samples, music, rate);
+            }
+            else
+            {
+                Add(_snes[0], samples, music);
+                Add(_gba[0], samples, music);
+            }
         }
 
         Add(_snes[1], samples, effects);
         Add(_gba[1], samples, effects);
         Add(_voices, samples, effects);
+        AddSkid(samples, effects);
+    }
+
+    private double _between;
+    private (float Left, float Right) _from, _to;
+
+    // Like a tape that runs faster or slower
+    private void AddAtRate(float[] samples, float volume, float rate)
+    {
+        for (var i = 0; i < samples.Length; i++)
+        {
+            for (_between += rate; _between >= 1; _between--)
+            {
+                _from = _to;
+                var (left, right) = _snes[0]?.Sample() ?? (0, 0);
+                var (gbaLeft, gbaRight) = _gba[0]?.Sample() ?? (0, 0);
+                _to = (left + (gbaLeft * AdvanceLevel), right + (gbaRight * AdvanceLevel));
+            }
+
+            var share = (float)_between;
+            var (l, r) = (_from.Left + ((_to.Left - _from.Left) * share), _from.Right + ((_to.Right - _from.Right) * share));
+            samples[i] += (l + r) * 0.5f * volume;
+            _side[i] += (l - r) * 0.5f * volume;
+        }
+    }
+
+    private const float AdvanceLevel = 0.95f; // as loud as the console itself
+
+    private readonly float[] _low = new float[4];
+
+    /// <summary>As through a wall, for the last mix.</summary>
+    public void Muffle(float[] samples)
+    {
+        const float share = 0.09f; // about 650 Hz
+
+        for (var i = 0; i < samples.Length; i++)
+        {
+            _low[0] += (samples[i] - _low[0]) * share;
+            _low[1] += (_low[0] - _low[1]) * share;
+            _low[2] += (_side[i] - _low[2]) * share;
+            _low[3] += (_low[2] - _low[3]) * share;
+            samples[i] = _low[1];
+            _side[i] = _low[3];
+        }
     }
 
     private void Add(SnesPlayer player, float[] samples, float volume)
@@ -435,13 +537,11 @@ public sealed class StyleSound
 
     private void Add(GbaSound player, float[] samples, float volume)
     {
-        const float level = 0.95f; // as loud as the console itself
-
         for (var i = 0; player != null && i < samples.Length; i++)
         {
             var (left, right) = player.Sample();
-            samples[i] += (left + right) * 0.5f * level * volume;
-            _side[i] += (left - right) * 0.5f * level * volume;
+            samples[i] += (left + right) * 0.5f * AdvanceLevel * volume;
+            _side[i] += (left - right) * 0.5f * AdvanceLevel * volume;
         }
     }
 }

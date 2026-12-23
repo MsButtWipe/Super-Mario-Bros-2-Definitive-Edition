@@ -252,7 +252,7 @@ How it stood on 2026-12-23. Check the code first, because it may have moved on.
 
 Read from `godot/scripts/GameSettings.cs`, `MenuOverlay.cs` and the README. This game uses the shared names, order, choices and defaults everywhere, and the menus and online codes work as in Super Mario Bros Definitive Edition. There is only English, so Language is left out. Like there, each controller action starts with one button, not two.
 
-Only in this game: Fast forward and the Super Mario Advance features under Gameplay, More Hearts under Difficulty, Music Style, SFX Style and Voices under Audio, and Title Screen and Logo under Visuals.
+Only in this game: Fast forward and the Super Mario Advance features under Gameplay, More Hearts under Difficulty, Music Style, SFX Style and Voices under Audio, and Title Screen and Logo under Visuals. Drop Shadows, HUD Spacing, Skid SFX, Pause BGM and HUD Style have the names, choices and defaults of Super Mario Bros Definitive Edition. Extra BGM has too, but it is off by default: here it plays the game's own songs faster or slower in some places.
 
 File structure, going by the top folders only. Nothing has been moved:
 - `godot/` becomes `Source/`.

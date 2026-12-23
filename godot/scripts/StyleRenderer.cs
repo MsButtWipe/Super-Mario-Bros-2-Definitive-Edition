@@ -19,6 +19,8 @@ public sealed partial class StyleRenderer
     private const byte Level = 1;   // hides sprites that are behind the level
     private const byte InFront = 2; // hides all sprites
     private const byte Light = 4;   // shines through the scenery in dark places
+    private const byte Sprite = 8;
+    private const byte Near = 16;   // scenery in front of the level
 
     private readonly Nescafe.Console _console;
     private readonly StylePack _pack;
@@ -62,6 +64,31 @@ public sealed partial class StyleRenderer
     /// (-1 for none), and whether to show it as in a mirror.
     /// </summary>
     public readonly record struct Place(byte Block, int Index, bool Mirrored = false);
+
+    /// <summary>Whether what is in the level has a shadow on the scenery behind it.</summary>
+    public bool Shadows { get; set; }
+
+    private void DrawShadows()
+    {
+        if (!Shadows)
+        {
+            return;
+        }
+
+        // From the end, so that no pixel counts as a shadow's cause twice
+        for (var y = 239; y >= WideRenderer.ShadowOffset; y--)
+        {
+            for (var x = _width - 1; x >= WideRenderer.ShadowOffset; x--)
+            {
+                var at = (y * _width) + x;
+
+                if ((_content[at] & (Level | InFront | Sprite | Near)) == 0 && (_content[at - (WideRenderer.ShadowOffset * (_width + 1))] & (Level | Sprite)) != 0)
+                {
+                    _pixels[at] = WideRenderer.Shaded(_pixels[at]);
+                }
+            }
+        }
+    }
 
     /// <summary>For testing: only the level.</summary>
     public bool HideSprites { get; set; }
@@ -139,6 +166,7 @@ public sealed partial class StyleRenderer
                 DrawSprites();
             }
 
+            DrawShadows();
             return;
         }
 
@@ -169,6 +197,8 @@ public sealed partial class StyleRenderer
         {
             DrawSprites();
         }
+
+        DrawShadows();
     }
 
     private static bool IsBright(int rgb) => (rgb & 255) + ((rgb >> 8) & 255) + ((rgb >> 16) & 255) > 450;
@@ -197,7 +227,7 @@ public sealed partial class StyleRenderer
         {
             if ((cell.InFront && !(area.Dark && number == 1)) == front)
             {
-                DrawCell(area, cell, x, y, number == 1 ? Light : (byte)0, half);
+                DrawCell(area, cell, x, y, (byte)((number == 1 ? Light : 0) | (front ? Near : 0)), half);
             }
         }
     }
@@ -695,6 +725,11 @@ public sealed partial class StyleRenderer
         if (overAll || ((_content[at] & InFront) == 0 && (!behind || (_content[at] & Level) == 0)))
         {
             _pixels[at] = rgb;
+
+            if (!overAll)
+            {
+                _content[at] |= Sprite;
+            }
         }
     }
 }

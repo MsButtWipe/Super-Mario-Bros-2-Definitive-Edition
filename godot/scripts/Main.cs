@@ -535,6 +535,7 @@ public partial class Main : Node2D
         _party = game.Party;
         _run = game.Run;
         _wide.Extra = _extra;
+        _wide.Centered = _settings["video/hud_size"] == 1;
         _extras = game.Extras;
     }
 
@@ -722,11 +723,13 @@ public partial class Main : Node2D
         var show = _settings[GameSettings.BackgroundKeys[style]] != 0;
         renderer.Backgrounds = show && renderer.Style == null ? _styles.ClassicScenery : null;
         renderer.Parallax = _settings["visuals/parallax_style"];
+        renderer.Shadows = _settings["video/drop_shadows"] == 1;
 
         if (renderer.Style != null)
         {
             renderer.Style.ShowScenery = show;
             renderer.Style.Parallax = renderer.Parallax;
+            renderer.Style.Shadows = renderer.Shadows;
         }
     }
 
@@ -976,6 +979,7 @@ public partial class Main : Node2D
 
         _extra = width - 256;
         _wide.Extra = _extra;
+        _wide.Centered = _settings["video/hud_size"] == 1;
         _console.Ppu.AllSprites = _settings["visuals/sprite_flicker"] == 0;
         if (_renderer.SetColors(_settings["visuals/colours"]) && _titleFrame != null)
         {
@@ -1011,6 +1015,7 @@ public partial class Main : Node2D
         {
             _accumulator = 0;
             _run.CountPause(delta);
+            PlayWhilePaused(delta);
         }
 
         var ran = false;
@@ -1157,11 +1162,11 @@ public partial class Main : Node2D
         _extras.Tick(_screen == GameScreen.Level, ShowsLevel);
         var samples = _console.Apu.TakeSamples();
         _extras.Score.Mix(samples, _settings["audio/sfx"] / 10f);
-        _sound.Tick();
+        _sound.Tick(ShowsLevel);
 
         if (speed > 0)
         {
-            _sound.Mix(samples, MusicVolume, _settings["audio/sfx"] / 10f);
+            _sound.Mix(samples, MusicVolume, _settings["audio/sfx"] / 10f, _extras.Music.Rate);
             PushAudio(samples, speed);
         }
 
@@ -1779,7 +1784,7 @@ public partial class Main : Node2D
     /// a channel over while it sounds, so each channel follows whichever volume
     /// belongs to what it is playing.
     /// </summary>
-    private float MusicVolume => _menu.IsOpen && _settings["audio/menu_bgm"] == 0 ? 0 : _settings["audio/music"] / 10f;
+    private float MusicVolume => _menu.IsOpen && _screen == GameScreen.Title && _settings["audio/menu_bgm"] == 0 ? 0 : _settings["audio/music"] / 10f;
 
     private void SetChannelVolumes()
     {
@@ -1789,11 +1794,53 @@ public partial class Main : Node2D
 
         var volume = _console.Apu.ChannelVolume;
         var drums = (ram.Read(MusicPlaying) & MusicWithSamples) != 0;
+        void Pitch(int channel, bool effect) => _console.Apu.SetPitch(channel, effect ? 1 : _extras.Music.Rate);
+        Pitch(0, ram.Read(SoundEffect2) != 0);
+        Pitch(1, ram.Read(SoundEffect1) != 0);
+        Pitch(2, false);
+
         volume[0] = ram.Read(SoundEffect2) != 0 ? effects : music;
         volume[1] = ram.Read(SoundEffect1) != 0 ? effects : music;
         volume[2] = music;
         volume[3] = ram.Read(SoundEffect3) != 0 ? effects : music;
         volume[4] = ram.Read(Sample) != 0 && !drums ? effects : music;
+    }
+
+    private double _pausedTime;
+
+    /// <summary>The game stands still while the menu is open, but for its sound program.</summary>
+    private void PlayWhilePaused(double delta)
+    {
+        var how = _settings["audio/pause_bgm"];
+
+        if (how == 0 || !_extras.Code.Has("SoundFrame"))
+        {
+            return;
+        }
+
+        const int cycles = 29781; // of the CPU in a frame
+
+        for (_pausedTime = _dev.Turbo ? NesFrameTime : Math.Min(_pausedTime + delta, NesFrameTime * 4); _pausedTime >= NesFrameTime; _pausedTime -= NesFrameTime)
+        {
+            _console.Cpu.CallAside(_extras.Code.Address("SoundFrame"));
+            SetChannelVolumes();
+
+            for (var i = 0; i < cycles; i += 4)
+            {
+                _console.Apu.Step(4);
+            }
+
+            var samples = _console.Apu.TakeSamples();
+            _sound.Tick(false);
+            _sound.Mix(samples, MusicVolume, _settings["audio/sfx"] / 10f, _extras.Music.Rate);
+
+            if (how == 1)
+            {
+                _sound.Muffle(samples);
+            }
+
+            PushAudio(samples, 1);
+        }
     }
 
     private double _soundAt;

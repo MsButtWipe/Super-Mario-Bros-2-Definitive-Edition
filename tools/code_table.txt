@@ -163,3 +163,7 @@ SubspaceTile=DoSubspaceTileRemap
 
 # Rules and modifiers
 ?PlacedAtStart=AreaTransitionPlacement_Reset
+
+# Music
+?SoundFrame=DoSoundProcessing
+?MusicFrame=ProcessMusicQueue

@@ -90,7 +90,7 @@ public sealed class WideLevel
             }
         });
         Hook("FrameCommon", () => { _ram.SpriteBase = null; _ram.DrawingPlayer = false; });
-        Hook("HealthBar", () => _ram.SpriteShift = Wider ? View().Left - Camera : 0); // at the edge of the picture
+        Hook("HealthBar", () => _ram.SpriteShift = Wider ? HudLeft - Camera : 0); // at the edge of the picture
         Hook("HealthBarDone", () => _ram.SpriteShift = 0);
         Hook("ClipSprites", ClipSprites);
         Hook("DespawnCheck", CheckDespawn);
@@ -162,6 +162,12 @@ public sealed class WideLevel
         _ram.Write((ushort)(ObjectXHi + slot), (byte)(x >> 8));
         _ram.Write((ushort)(ObjectXLo + slot), (byte)x);
     }
+
+    /// <summary>Whether the hearts stay where they are on the NES.</summary>
+    public bool Centered { get; set; }
+
+    /// <summary>What the hearts are placed from: the edge of the picture, or of the NES picture in its middle.</summary>
+    public int HudLeft => View().Left + (Centered ? Math.Max(0, Extra) / 2 : 0);
 
     /// <summary>The view: its left and right edge in the level.</summary>
     public (int Left, int Right) View()

@@ -32,6 +32,8 @@ public sealed class Extras
     private int _level = -1;
     private bool _own = true; // the story of this player's own save
 
+    public ExtraMusic Music { get; }
+
     public bool TouchRuns => _party.TouchRuns;
 
     public Extras(Nescafe.Console console, Smb2Code code, Party party, GameSettings settings, Progress progress, YoshiHunt hunt)
@@ -55,6 +57,7 @@ public sealed class Extras
         hunt.Attach(this);
         Modifiers = new Modifiers(this, party, settings, progress);
         Rules = new Rules(this, party);
+        Music = new ExtraMusic(this, settings);
 
         if (code.Complete)
         {

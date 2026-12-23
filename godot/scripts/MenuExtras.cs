@@ -57,7 +57,7 @@ public partial class MenuOverlay
 
         if (extras.Score.Active)
         {
-            var score = (extras.InChallenge ? extras.Score.Current : extras.Score.Total).ToString("0000000");
+            var score = (extras.InChallenge ? extras.Score.Current : extras.Score.Total).ToString(ModernHud ? "000000000" : "0000000");
             DrawText(score, new Vector2(right - _font.TextWidth(score), y), TextColor);
             y += 12;
         }

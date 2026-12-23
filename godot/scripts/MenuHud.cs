@@ -18,6 +18,23 @@ public partial class MenuOverlay
         }
     }
 
+    private bool ModernHud => _settings["visuals/modern_hud"] == 1;
+
+    /// <summary>A picture and what there is of it. Returns how wide that is.</summary>
+    private float DrawAmount(string picture, string text, Vector2 at, Color color, bool rightAligned = false)
+    {
+        var width = 11 + _font.TextWidth(text);
+
+        if (rightAligned)
+        {
+            at.X -= width;
+        }
+
+        DrawTexture(PixelArt.Get(picture, _settings.VisualStyle), at - new Vector2(0, 1));
+        DrawText(text, at + new Vector2(11, 0), color);
+        return width;
+    }
+
     private void DrawHud(Rect2 view)
     {
         if (IsOpen && !Chatting)
@@ -38,6 +55,12 @@ public partial class MenuOverlay
             return;
         }
 
+        // Centered, it stays where the NES picture is on wide screens.
+        if (_settings["video/hud_size"] == 1 && view.Size.X > 256)
+        {
+            view = new Rect2(view.Position.X + (int)((view.Size.X - 256) / 2), view.Position.Y, 256, view.Size.Y);
+        }
+
         var run = _main.Run;
         var y = view.Position.Y + 8 + (_settings["video/show_fps"] == 1 ? 11 : 0) + (_main.ShowsPauseButton ? 18 : _main.TouchControls.CoveredTop(false));
 
@@ -47,9 +70,22 @@ public partial class MenuOverlay
             y += 11;
         }
 
+        void Clock(string name, string time, Color color)
+        {
+            if (ModernHud)
+            {
+                DrawAmount("hud_clock", time, new Vector2(view.End.X - 8, y), color, true);
+                y += 11;
+            }
+            else
+            {
+                Right(name + time, color);
+            }
+        }
+
         if (run.Plan?.Kind is RunKind.FullMarathon or RunKind.LevelMarathon)
         {
-            Right(Levels.Time(run.Frames), TextColor);
+            Clock("", Levels.Time(run.Frames), TextColor);
             var best = Saves.BestTime(run.Plan.OneLevel ? run.Plan.Level : null, run.Plan.Warp);
 
             if (best > 0 && run.Frames != best)
@@ -59,7 +95,7 @@ public partial class MenuOverlay
         }
         else if (_settings["visuals/level_timer"] == 1)
         {
-            Right(Levels.Time(_main.LevelFrames), TextColor);
+            Clock("", Levels.Time(_main.LevelFrames), TextColor);
         }
 
         var ram = _main.Console.CpuMemory;
@@ -80,7 +116,7 @@ public partial class MenuOverlay
 
         if (_main.Extras.Rules.TimeLeft is { } time)
         {
-            Right($"TIME {time:000}", _main.Extras.Rules.Hurry ? WarningColor : TextColor);
+            Clock("TIME ", $"{time:000}", _main.Extras.Rules.Hurry ? WarningColor : TextColor);
         }
 
         DrawCounters(_main.Extras, view, y);
@@ -88,9 +124,20 @@ public partial class MenuOverlay
         if (_settings["visuals/extra_hud"] == 1)
         {
             var left = view.Position + new Vector2(8, 8 + _main.TouchControls.CoveredTop(true));
-            DrawText($"LIVES {Math.Max(0, ram.Read(0x04ED) - 1)}", left, TextColor);
-            DrawText($"COINS {ram.Read(0x062B)}", left + new Vector2(0, 10), TextColor);
-            DrawText($"CHERRIES {ram.Read(0x062A)}", left + new Vector2(0, 20), TextColor);
+            var lives = Math.Max(0, ram.Read(0x04ED) - 1);
+
+            if (ModernHud)
+            {
+                DrawAmount("hud_life", $"*{lives:00}", left, TextColor);
+                DrawAmount("hud_coin", $"*{ram.Read(0x062B):00}", left + new Vector2(0, 11), TextColor);
+                DrawAmount("hud_cherry", $"*{ram.Read(0x062A):00}", left + new Vector2(0, 22), TextColor);
+            }
+            else
+            {
+                DrawText($"LIVES {lives}", left, TextColor);
+                DrawText($"COINS {ram.Read(0x062B)}", left + new Vector2(0, 10), TextColor);
+                DrawText($"CHERRIES {ram.Read(0x062A)}", left + new Vector2(0, 20), TextColor);
+            }
         }
 
         if (_settings["visuals/show_buttons"] == 1)

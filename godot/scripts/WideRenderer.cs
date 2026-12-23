@@ -45,6 +45,10 @@ public sealed class WideRenderer
     // What is in a pixel beside the NES screen, for the sprites in front of it
     private const byte Solid = 1;
     private const byte Taken = 2;
+    private const byte Shown = 4;
+
+    // How far down and to the right shadows are, and how dark, of 256
+    public const int ShadowOffset = 3, ShadowShare = 76;
 
     private byte[] _row = Array.Empty<byte>();
     private byte[] _content = Array.Empty<byte>();
@@ -194,7 +198,48 @@ public sealed class WideRenderer
         }
 
         DrawLogo(screen);
+
+        if (Shadows && screen == GameScreen.Level && _console.Ppu.FrameHasBackground)
+        {
+            DrawShadows(extra > 0);
+        }
+
         Update();
+    }
+
+    public static int Shaded(int rgb)
+    {
+        int Part(int shift) => ((rgb >> shift) & 255) * (256 - ShadowShare) / 256 << shift;
+        return (255 << 24) | Part(0) | Part(8) | Part(16);
+    }
+
+    private void DrawShadows(bool sides)
+    {
+        var behind = _console.Ppu.Behind;
+
+        for (var y = 0; y < 240; y++)
+        {
+            for (var x = 0; x < _width; x++)
+            {
+                var at = (y * _width) + x;
+                var inside = x >= NesLeft && x < NesLeft + 256;
+                _content[at] = (byte)(inside ? (behind[(y * 256) + x - NesLeft] ? 0 : 1) : sides && (_content[at] & (Solid | Shown)) != 0 ? 1 : 0);
+            }
+        }
+
+        for (var y = ShadowOffset; y < 240; y++)
+        {
+            for (var x = ShadowOffset; x < _width; x++)
+            {
+                var at = (y * _width) + x;
+
+                if (_content[at] == 0 && _content[at - (ShadowOffset * (_width + 1))] != 0)
+                {
+                    var pixel = _pixels.AsSpan(at * 4, 4);
+                    BitConverter.TryWriteBytes(pixel, Shaded(BitConverter.ToInt32(pixel)));
+                }
+            }
+        }
     }
 
     // Until the title screen tells its story
@@ -241,6 +286,9 @@ public sealed class WideRenderer
 
     /// <summary>The scenery to show behind levels with the NES art, or null for none.</summary>
     public Scenery Backgrounds { get; set; }
+
+    /// <summary>Whether what is in a level has a shadow on what is behind it.</summary>
+    public bool Shadows { get; set; }
 
     /// <summary>How it moves, one of the kinds in <see cref="Scenery"/>.</summary>
     public int Parallax { get; set; } = Scenery.Detailed;
@@ -539,6 +587,7 @@ public sealed class WideRenderer
                 if (color >= 0 && ((sprite.Flags & 0x20) == 0 || (_content[at] & Solid) == 0))
                 {
                     _row[at] = (byte)color;
+                    _content[at] |= Shown;
                 }
             }
         }
@@ -598,6 +647,7 @@ public sealed class WideRenderer
                     if ((content & Taken) == 0 && ((flags & 0x20) == 0 || (content & Solid) == 0))
                     {
                         _row[at] = _console.Ppu.FramePalette[0x10 | ((flags & 3) * 4) | color];
+                        _content[at] |= Shown;
                     }
                 }
             }

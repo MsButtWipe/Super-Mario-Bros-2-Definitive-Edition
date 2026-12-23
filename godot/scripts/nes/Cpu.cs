@@ -227,6 +227,21 @@ namespace Nescafe
             PC = resume;
         }
 
+        /// <summary>
+        /// Between two frames: runs a subroutine that what the game was doing
+        /// does not notice, as an interrupt would.
+        /// </summary>
+        public void CallAside(ushort address)
+        {
+            byte a = A, x = X, y = Y;
+            var flags = (C, Z, I, D, B, V, N);
+            Call(address);
+            A = a;
+            X = x;
+            Y = y;
+            (C, Z, I, D, B, V, N) = flags;
+        }
+
         /// <summary>Returns from the subroutine a hook is in, skipping the rest of it.</summary>
         public void Return()
         {

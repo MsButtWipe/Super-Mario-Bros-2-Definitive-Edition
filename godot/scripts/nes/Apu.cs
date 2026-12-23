@@ -61,6 +61,15 @@ namespace Nescafe
         /// Volume of each channel (pulse 1, pulse 2, triangle, noise, DMC), 0 to 1.
         /// </summary>
         public readonly float[] ChannelVolume = { 1f, 1f, 1f, 1f, 1f };
+
+        /// <summary>How high a channel plays, 1 for as the game asks. The first three are possible.</summary>
+        public void SetPitch(int channel, float pitch)
+        {
+            if (channel == 0) _pulse1.Pitch = pitch;
+            else if (channel == 1) _pulse2.Pitch = pitch;
+            else if (channel == 2) _triangle.Pitch = pitch;
+        }
+
         float _hpInput;
         float _hpOutput;
 
@@ -366,6 +375,8 @@ namespace Nescafe
             int _sweepShift;
             bool _sweepReload;
 
+            public float Pitch = 1;
+
             public Pulse(Apu apu, bool first)
             {
                 _apu = apu;
@@ -442,7 +453,7 @@ namespace Nescafe
 
                 while (_timer <= 0)
                 {
-                    _timer += (_timerPeriod + 1) * 2;
+                    _timer += Math.Max(1, (int)((_timerPeriod + 1) * 2 / Pitch));
                     _dutyPos = (_dutyPos + 1) & 7;
                 }
             }
@@ -536,6 +547,8 @@ namespace Nescafe
             int _linearCounter;
             bool _linearReloadFlag;
 
+            public float Pitch = 1;
+
             public void Reset()
             {
                 Enabled = false;
@@ -586,7 +599,7 @@ namespace Nescafe
 
                 while (_timer <= 0)
                 {
-                    _timer += _timerPeriod + 1;
+                    _timer += Math.Max(1, (int)((_timerPeriod + 1) / Pitch));
 
                     // The sequencer halts (holding its level) when silenced.
                     // Ultrasonic periods are frozen too, as they only cause pops.

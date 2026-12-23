@@ -1064,7 +1064,7 @@ public sealed class Party
             {
                 _ram.ExtraSprites.Add(new ExtraSprite
                 {
-                    X = _wide.View().Left - CameraX + 16 + (i * 12),
+                    X = _wide.HudLeft - CameraX + 16 + (i * 12),
                     Y = (byte)(0x30 + (heart * 16)),
                     Tile = (byte)(heart < full ? 0xB8 : 0xBA),
                     Bank = -1,
