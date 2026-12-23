@@ -770,6 +770,8 @@ public partial class MenuOverlay : Node2D
                 Choice("TEXT SHADOWS", "visuals/text_shadows", "", OnOff),
                 Choice("VISIBLE TIMERS", "visuals/visible_timers", "HOW LONG STARS LAST", OnOff),
                 StyleChoice("GAME STYLE", "visuals/style", "WHICH VERSION IT LOOKS LIKE"),
+                Choice("BACKGROUNDS", () => GameSettings.BackgroundKeys[_settings.VisualStyle], "EACH GAME STYLE HAS ITS OWN", OnOff),
+                Choice("PARALLAX", "visuals/parallax_style", "HOW BACKGROUNDS MOVE", new[] { "NONE", "BASIC", "DETAILED" }),
                 Choice("LEVEL TIMER", "visuals/level_timer", "YOUR TIME IN THIS LEVEL", OnOff),
                 Choice("EXTRA HUD", "visuals/extra_hud", "LIVES, COINS AND CHERRIES", OnOff),
                 Choice("SHOW BUTTONS", "visuals/show_buttons", "WHAT YOU PRESS", OnOff),
@@ -997,13 +999,16 @@ public partial class MenuOverlay : Node2D
         return new MenuItem { Label = label, Activate = activate, Help = help };
     }
 
-    private MenuItem Choice(string label, string key, string help, string[] values, Action apply = null)
+    private MenuItem Choice(string label, string key, string help, string[] values, Action apply = null) => Choice(label, () => key, help, values, apply);
+
+    // The setting can depend on another one, which the player may change on the same page.
+    private MenuItem Choice(string label, Func<string> key, string help, string[] values, Action apply = null)
     {
         void Set(int value)
         {
-            if (_settings[key] != value)
+            if (_settings[key()] != value)
             {
-                _settings[key] = value;
+                _settings[key()] = value;
                 (apply ?? _settings.Apply)();
                 _settings.Save();
             }
@@ -1013,12 +1018,12 @@ public partial class MenuOverlay : Node2D
         {
             Label = label,
             Help = help,
-            Value = () => values[_settings[key]],
-            Ways = () => (_settings[key] > 0, _settings[key] < values.Length - 1),
+            Value = () => values[_settings[key()]],
+            Ways = () => (_settings[key()] > 0, _settings[key()] < values.Length - 1),
 
             // Left and right stop at the ends. A click only goes one way, so it starts over.
-            Adjust = direction => Set(Math.Clamp(_settings[key] + direction, 0, values.Length - 1)),
-            Activate = () => Set(Wrap(_settings[key] + 1, values.Length)),
+            Adjust = direction => Set(Math.Clamp(_settings[key()] + direction, 0, values.Length - 1)),
+            Activate = () => Set(Wrap(_settings[key()] + 1, values.Length)),
         };
     }
 

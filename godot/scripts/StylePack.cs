@@ -29,6 +29,9 @@ public sealed class StylePack
         public bool FlipY => (_bits & (1u << 25)) != 0;
         public bool InFront => (_bits & (1u << 26)) != 0;
 
+        /// <summary>The tile and the colors, however it is turned.</summary>
+        public uint Key => _bits & 0x7FFFFF;
+
         /// <summary>The same cell in a mirror.</summary>
         public Cell Mirrored => new(_bits ^ (1u << 24));
     }
@@ -343,7 +346,7 @@ public sealed class StylePack
     private const byte NesSky = 0x40, AroundJar = 0xC6, WoodPlatform = 0x92;
 
     // The jars that are areas of their own: level * 16 + area
-    private static readonly int[] JarAreas = { 0x13, 0x47, 0x65, 0xD4, 0xF3, 0xF5, 0xF6, 0x117 };
+    public static readonly int[] JarAreas = { 0x13, 0x47, 0x65, 0xD4, 0xF3, 0xF5, 0xF6, 0x117 };
 
     // What only decorates the sky in both remakes: the start of a waterfall
     // and the like. Everything else on it is a thing the NES area lacks.

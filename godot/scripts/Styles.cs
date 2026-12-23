@@ -58,6 +58,35 @@ public sealed class Styles
         return renderers[style];
     }
 
+    private Scenery _scenery;
+    private bool _triedScenery;
+
+    /// <summary>The scenery of All-Stars in the colors of the NES game, or null if it is missing.</summary>
+    public Scenery ClassicScenery
+    {
+        get
+        {
+            if (!_triedScenery)
+            {
+                _triedScenery = true;
+                Load(AllStars);
+
+                if (_packs[AllStars] != null && Godot.FileAccess.FileExists(SceneryFile))
+                {
+                    _scenery = new Scenery(_packs[AllStars], Godot.FileAccess.GetFileAsBytes(SceneryFile));
+                }
+                else
+                {
+                    GD.PushWarning("Missing: " + SceneryFile);
+                }
+            }
+
+            return _scenery;
+        }
+    }
+
+    private const string SceneryFile = "res://styles/classic.bin";
+
     private void Load(int style)
     {
         if (style == Classic || _tried[style])

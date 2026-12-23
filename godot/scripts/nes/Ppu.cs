@@ -14,6 +14,9 @@ namespace Nescafe
         /// <value>The bitmap data.</value>
         public byte[] BitmapData { get; }
 
+        /// <summary>Which pixels show only the color behind everything.</summary>
+        public bool[] Behind { get; } = new bool[256 * 240];
+
         readonly PpuMemory _memory;
         readonly Console _console;
 
@@ -547,6 +550,8 @@ namespace Nescafe
                 }
             }
 
+            bool behind = bgColorNum == 0 && spriteColorNum == 0;
+
             // Extra sprites are behind the others.
             if (_lineExtra.Count > 0 && spriteColorNum == 0 && _flagShowSprites != 0)
             {
@@ -555,12 +560,18 @@ namespace Nescafe
                     int extra = ExtraPixel(sprite, Cycle - 1 - sprite.X, Scanline - 1 - sprite.Y);
                     if (extra < 0) continue;
 
-                    if (bgColorNum == 0 || (sprite.Flags & 0x20) == 0) color = (byte)extra;
+                    if (bgColorNum == 0 || (sprite.Flags & 0x20) == 0)
+                    {
+                        color = (byte)extra;
+                        behind = false;
+                    }
+
                     break;
                 }
             }
 
             BitmapData[Scanline * 256 + (Cycle - 1)] = color;
+            Behind[Scanline * 256 + (Cycle - 1)] = behind;
         }
 
         void FetchNametableByte()
@@ -704,6 +715,7 @@ namespace Nescafe
             if (!renderingEnabled && renderCycle && renderScanline)
             {
                 BitmapData[Scanline * 256 + (Cycle - 1)] = _memory.Read(0x3F00);
+                Behind[Scanline * 256 + (Cycle - 1)] = false;
             }
 
             if (renderingEnabled)

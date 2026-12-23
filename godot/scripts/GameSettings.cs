@@ -40,6 +40,10 @@ public sealed class GameSettings
         ("audio", "when_not_focused", 1, 1),
         ("visuals", "text_shadows", 1, 1),
         ("visuals", "style", 0, 2),
+        ("visuals", "parallax_style", 2, 2),
+        ("visuals", "backgrounds_classic", 0, 1),
+        ("visuals", "backgrounds_all_stars", 1, 1),
+        ("visuals", "backgrounds_advance", 1, 1),
         ("visuals", "visible_timers", 0, 1),
         ("difficulty", "inf_lives", 0, 1),
         ("mouse", "menus", 1, 1),
@@ -160,6 +164,9 @@ public sealed class GameSettings
     }
 
     /// <summary>How the game looks: 0 as on the NES, 1 as in All-Stars, 2 as in Advance.</summary>
+    /// <summary>Whether there is scenery behind the levels, for each style.</summary>
+    public static readonly string[] BackgroundKeys = { "visuals/backgrounds_classic", "visuals/backgrounds_all_stars", "visuals/backgrounds_advance" };
+
     public int VisualStyle => _values.GetValueOrDefault("visuals/style");
 
     public GameSettings()

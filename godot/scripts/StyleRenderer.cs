@@ -118,9 +118,15 @@ public sealed partial class StyleRenderer
             }
         }
 
+        var jar = ram.Read(InSubspaceOrJar) == 1 || Array.IndexOf(StylePack.JarAreas, (ram.Read(CurrentLevel) * 16) + ram.Read(CurrentArea)) >= 0;
+        var scenery = ShowScenery || jar;
+
+        // Without a wall behind it, a room is as dark as on the NES.
+        var dark = !scenery && (area.Dark || (_console.Ppu.FramePalette[0] < 0x10 && IsBright(area.Sky[120])));
+
         for (var y = 0; y < 240; y++)
         {
-            Array.Fill(_pixels, subspace ? _colors[0] : area.Sky[y], y * width, width);
+            Array.Fill(_pixels, subspace ? _colors[0] : dark ? 255 << 24 : area.Sky[y], y * width, width);
         }
 
         if (subspace)
@@ -137,19 +143,35 @@ public sealed partial class StyleRenderer
         }
 
         // From back to front: both layers of scenery, then the level.
-        DrawLayer(area, 1, left, top, false);
-        DrawLayer(area, 0, left, top, false);
+
+        if (scenery)
+        {
+            DrawLayer(area, 1, left, top, false);
+            DrawLayer(area, 0, left, top, false);
+        }
+
         ShadeJar(area, left, area.ShadeSpans.Length > 480 ? top : 0);
         DrawBlocks(area, left, top, tall, tileAt, false);
-        DrawLayer(area, 0, left, top, true);
+
+        if (scenery)
+        {
+            DrawLayer(area, 0, left, top, true);
+        }
+
         DrawBlocks(area, left, top, tall, tileAt, true);
-        DrawLayer(area, 1, left, top, true);
+
+        if (scenery)
+        {
+            DrawLayer(area, 1, left, top, true);
+        }
 
         if (_console.Ppu.FrameHasSprites && !HideSprites)
         {
             DrawSprites();
         }
     }
+
+    private static bool IsBright(int rgb) => (rgb & 255) + ((rgb >> 8) & 255) + ((rgb >> 16) & 255) > 450;
 
     /// <summary>What shows through the inside of a jar is darker.</summary>
     private void ShadeJar(StylePack.Area area, int left, int top)
@@ -169,60 +191,22 @@ public sealed partial class StyleRenderer
 
     private void DrawLayer(StylePack.Area area, int number, int left, int top, bool front)
     {
-        var layer = area.Layers[number];
-        var startX = (area.Horizontal ? (int)MathF.Floor(left * layer.Ratio) + (int)layer.Start : left);
-        var startY = area.Horizontal || area.Still ? 0 : (int)MathF.Floor((top * layer.Ratio) + layer.Start);
         var half = area.Dark && number == 0;
 
-        for (var y = -(startY & 7); y < 240; y += 8)
+        foreach (var (cell, x, y) in Scenery.Pieces(area, number, left, top, _width, Parallax))
         {
-            var row = Within((startY + y) >> 3, layer.Height, 30);
-
-            for (var x = -(startX & 7); x < _width; x += 8)
+            if ((cell.InFront && !(area.Dark && number == 1)) == front)
             {
-                var column = (startX + x) >> 3;
-                var mirrored = false;
-
-                if (area.Horizontal || area.Still)
-                {
-                    (column, mirrored) = layer.At(column);
-                }
-                else
-                {
-                    // Light falls in only once.
-                    if (area.Dark && number == 1 && column is < 0 or >= 32)
-                    {
-                        continue;
-                    }
-
-                    // One screen wide: beside it is the same in a mirror.
-                    var turn = ((column % 64) + 64) % 64;
-                    mirrored = turn >= 32;
-                    column = Math.Min(mirrored ? 63 - turn : turn, layer.Width - 1);
-                }
-
-                var cell = layer.Cells[(row * layer.Width) + column];
-
-                if (!cell.IsEmpty && (cell.InFront && !(area.Dark && number == 1)) == front)
-                {
-                    DrawCell(area, mirrored ? cell.Mirrored : cell, x, y, number == 1 ? Light : (byte)0, half);
-                }
+                DrawCell(area, cell, x, y, number == 1 ? Light : (byte)0, half);
             }
         }
     }
 
-    // Beyond its ends a layer repeats its last screens.
-    private static int Within(int cell, int size, int repeat)
-    {
-        repeat = Math.Min(repeat, size);
+    /// <summary>Whether to show the scenery behind the level. Around and in jars it is a part of them.</summary>
+    public bool ShowScenery { get; set; } = true;
 
-        if (cell < 0)
-        {
-            return ((cell % repeat) + repeat) % repeat;
-        }
-
-        return cell < size ? cell : size - repeat + ((cell - size) % repeat);
-    }
+    /// <summary>How it moves, one of the kinds in <see cref="Scenery"/>.</summary>
+    public int Parallax { get; set; } = Scenery.Detailed;
 
     /// <summary>How this area started if its blocks are from Advance, else null: then the map of the look fits it.</summary>
     public byte[] Placed { get; set; }

@@ -29,6 +29,8 @@ public sealed class WideRenderer
     private const ushort ScreenTopHi = 0x00CA;
     private const ushort ScreenTopLo = 0x00CB;
     private const ushort InSubspaceOrJar = 0x0628;
+    private const ushort CurrentLevel = 0x0531;
+    private const ushort CurrentArea = 0x0532;
 
     private const int PageSize = 0xF0;
 
@@ -138,7 +140,7 @@ public sealed class WideRenderer
             return;
         }
 
-        if (extra <= 0)
+        if (extra <= 0 && (Backgrounds == null || screen != GameScreen.Level))
         {
             NesLeft = 0;
             CopyFrame();
@@ -198,6 +200,50 @@ public sealed class WideRenderer
     }
 
     private StyleRenderer _style;
+
+    /// <summary>The scenery to show behind levels with the NES art, or null for none.</summary>
+    public Scenery Backgrounds { get; set; }
+
+    /// <summary>How it moves, one of the kinds in <see cref="Scenery"/>.</summary>
+    public int Parallax { get; set; } = Scenery.Detailed;
+
+    private byte[] _scenery = Array.Empty<byte>();
+    private bool _hasScenery;
+
+    // Subspace is empty behind the level in every version.
+    private void PrepareScenery(int left, int top)
+    {
+        var ram = _console.CpuMemory;
+        var where = ram.Read(InSubspaceOrJar);
+        var level = ram.Read(CurrentLevel) * 16;
+
+        _hasScenery = Backgrounds != null && where != 2
+            && Backgrounds.Draw(_scenery, _width, level + (where == 1 ? StylePack.Jar : ram.Read(CurrentArea)), left, top, Parallax, _console.Ppu.FramePalette[0]);
+    }
+
+    private void CopyLevelFrame()
+    {
+        CopyFrame();
+
+        if (!_hasScenery)
+        {
+            return;
+        }
+
+        var behind = _console.Ppu.Behind;
+
+        for (var y = 0; y < 240; y++)
+        {
+            for (var x = 0; x < 256; x++)
+            {
+                if (behind[(y * 256) + x])
+                {
+                    var at = (y * _width) + NesLeft + x;
+                    _row[at] = _scenery[at];
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// A level in another style. Works out what part of the area to show just
@@ -381,10 +427,11 @@ public sealed class WideRenderer
         var levelWidth = WideLevel.LevelWidth(ram);
         var scrollY = (((scroll >> 5) & 0x1F) * 8) + ((scroll >> 12) & 7);
 
-        NesLeft = WideLevel.LeftPart(camera, levelWidth, extra);
+        NesLeft = extra <= 0 ? 0 : WideLevel.LeftPart(camera, levelWidth, extra);
         var left = camera - NesLeft;
 
         Array.Clear(_content);
+        PrepareScenery(left, scrollY);
         DrawSides((column, row) => LevelTile(column, row, levelWidth / 16), left, scrollY);
 
         if (ppu.FrameHasSprites)
@@ -392,7 +439,7 @@ public sealed class WideRenderer
             DrawSideSprites();
         }
 
-        CopyFrame();
+        CopyLevelFrame();
     }
 
     /// <summary>A vertical area, a jar or Subspace: areas one screen wide in the game.</summary>
@@ -408,13 +455,15 @@ public sealed class WideRenderer
             var camera = (short)((ram.Read(ScreenTopHi) << 8) | ram.Read(ScreenTopLo));
             var jar = ram.Read(InSubspaceOrJar) == 1;
             camera += (short)(Mod(shownY - camera + 120, 240) - 120);
+            PrepareScenery(-NesLeft, camera);
             DrawSides((column, row) => TallLevel.Tile(ram, jar ? 10 : Math.Clamp(row / 15, 0, 9), Mod(row, 15), column), -NesLeft, camera, tall: true);
         }
         else
         {
             // Subspace mirrors the 16 columns that were on the screen; beside
             // it are the ones that were beside them.
-            NesLeft = WideLevel.LeftPartInSubspace(ram, _width - 256);
+            NesLeft = _width <= 256 ? 0 : WideLevel.LeftPartInSubspace(ram, _width - 256);
+            PrepareScenery(-NesLeft, shownY);
             DrawSides((column, row) => TallLevel.Tile(ram, TallLevel.JarPage, row, column), -NesLeft, shownY);
         }
 
@@ -423,7 +472,7 @@ public sealed class WideRenderer
             DrawSideSprites();
         }
 
-        CopyFrame();
+        CopyLevelFrame();
     }
 
     /// <summary>A tile of a horizontal area. Its first and last column go on beyond its ends.</summary>
@@ -553,7 +602,7 @@ public sealed class WideRenderer
                         var bit = 7 - fine - i;
                         var color = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                         var at = (screenY * _width) + x + i;
-                        _row[at] = color == 0 ? backdrop : _console.Ppu.FramePalette[(palette * 4) + color];
+                        _row[at] = color == 0 ? (_hasScenery ? _scenery[at] : backdrop) : _console.Ppu.FramePalette[(palette * 4) + color];
                         _content[at] = color == 0 ? (byte)0 : Solid;
                     }
 
@@ -576,6 +625,7 @@ public sealed class WideRenderer
 
         _width = width;
         _row = new byte[width * 240];
+        _scenery = new byte[width * 240];
         _content = new byte[width * 240];
         _pixels = new byte[width * 240 * 4];
         _image = Image.CreateEmpty(width, 240, false, Image.Format.Rgba8);
@@ -621,6 +671,7 @@ public sealed class WideRenderer
             }
             else
             {
+                PrepareScenery(left, page * 240);
                 DrawMap((column, row) => tall
                     ? TallLevel.Tile(ram, jar ? 10 : Math.Min(row / 15, pages - 1), row % 15, column)
                     : LevelTile(column, row, pages * 16), left, 0, width, page * 240, tall);

@@ -713,12 +713,27 @@ public partial class Main : Node2D
         }
     }
 
+    /// <summary>Each style has its own choice of whether there is scenery behind the levels.</summary>
+    private void ShowBackgrounds(WideRenderer renderer, int style)
+    {
+        var show = _settings[GameSettings.BackgroundKeys[style]] != 0;
+        renderer.Backgrounds = show && renderer.Style == null ? _styles.ClassicScenery : null;
+        renderer.Parallax = _settings["visuals/parallax_style"];
+
+        if (renderer.Style != null)
+        {
+            renderer.Style.ShowScenery = show;
+            renderer.Style.Parallax = renderer.Parallax;
+        }
+    }
+
     /// <summary>For testing: pictures of the whole area in each style.</summary>
     public void DrawWholeArea(string path)
     {
         for (var style = 0; style < 3; style++)
         {
             var renderer = new WideRenderer(_console, NesPalette) { Style = _styles.Renderer(_console, style) };
+            ShowBackgrounds(renderer, style);
 
             if (renderer.Style != null)
             {
@@ -1028,6 +1043,8 @@ public partial class Main : Node2D
 
         _renderer.Style = _styles.Renderer(_console, _settings["visuals/style"]);
         _menu.HasFrame = _renderer.Style is { HasPictures: true } && _console.Ppu.FrameHasBackground;
+
+        ShowBackgrounds(_renderer, _settings["visuals/style"]);
 
         if (_renderer.Style != null)
         {
