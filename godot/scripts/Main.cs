@@ -199,6 +199,7 @@ public partial class Main : Node2D
         _online = new Online(_settings) { Loopback = _dev.Loopback };
         _online.Problem += _menu.ShowOnlineProblem;
         _online.Changed += _menu.RefreshOnline;
+        _online.GamePicked += _menu.OnGamePicked;
         AddChild(_online);
 
         SetupAudio();
@@ -232,6 +233,7 @@ public partial class Main : Node2D
     /// <summary>Starts the game from the beginning, with the enabled resource packs.</summary>
     private void PowerOn()
     {
+        _online.BackInLobby();
         _rom = ApplyPacks(out var problem);
 
         if (!StartConsole(_rom))
@@ -263,6 +265,15 @@ public partial class Main : Node2D
     /// <summary>Starts what was chosen in the menu, from the title screen or after a run.</summary>
     private void StartRun(RunPlan plan)
     {
+        if (plan.OwnStory && _online.MayPick)
+        {
+            _online.PickGame(SharedGame.Of(plan, _progress, Comfort.StartingLives[_settings["difficulty/start_lives"]]));
+        }
+        else
+        {
+            _online.BackInLobby();
+        }
+
         StartConsole(_rom);
         var game = _games[0];
         game.Comfort.Fair = plan.Kind != RunKind.Story;
@@ -1084,6 +1095,7 @@ public partial class Main : Node2D
         else if (_screen == GameScreen.Title && _playing)
         {
             _playing = false;
+            _online.BackInLobby();
 
             if (_mode != PlayMode.Alone)
             {
@@ -1211,6 +1223,20 @@ public partial class Main : Node2D
             return;
         }
 
+        if (@event is InputEventMouse)
+        {
+            _mouseIdle = 0;
+        }
+
+        if (ShowsChatButton && @event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }
+            && new Rect2(ChatButton, ChatButtonSize).Grow(2).HasPoint(((InputEventMouse)MakeInputLocal(@event)).Position))
+        {
+            _menu.OpenChat(true);
+            BlockHeldButtons();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (@event is InputEventKey { Pressed: true, Echo: false } key && HandleShortcut(key))
         {
             GetViewport().SetInputAsHandled();
@@ -1247,12 +1273,10 @@ public partial class Main : Node2D
 
         switch (@event)
         {
-            case InputEventMouseMotion:
-                _mouseIdle = 0;
+            case InputEventMouse swipe when SwipeCharacters(swipe):
                 break;
 
             case InputEventMouseButton mouse:
-                _mouseIdle = 0;
                 HandleMouse(mouse);
                 break;
 
@@ -1369,7 +1393,7 @@ public partial class Main : Node2D
 
         if (_screen == GameScreen.Title)
         {
-            _menu.OpenTitle(TitleImage());
+            _menu.OpenTitle(TitleImage(), _online.InRoom ? MenuOverlay.Page.Online : MenuOverlay.Page.Title);
             BlockHeldButtons();
         }
         else if (_screen is GameScreen.Level or GameScreen.CharacterSelect)
@@ -1528,6 +1552,15 @@ public partial class Main : Node2D
             // Play Game: hold Start until the title screen is left.
             _startFrames = _screen == GameScreen.Title ? _startFrames - 1 : 0;
             start |= _startFrames % 8 >= 4;
+        }
+
+        if (_swipes != 0)
+        {
+            // One press for each step, with a pause between them
+            var step = _swipeTimer++ % 8 < 4;
+            left |= step && _swipes < 0;
+            right |= step && _swipes > 0;
+            _swipes -= _swipeTimer % 8 == 0 ? Math.Sign(_swipes) : 0;
         }
 
         if (_mouseTapA > 0) { _mouseTapA--; a = true; }

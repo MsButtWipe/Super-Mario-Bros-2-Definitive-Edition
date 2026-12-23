@@ -24,13 +24,14 @@ public sealed class Appearance
 /// <summary>
 /// Playing online, the way Super Mario World Definitive Edition does it: one
 /// player hosts and the others join with a code made from that device's
-/// address (see HostCode). Everybody plays a game of their own, sees the
-/// others who are in the same place, and can chat.
+/// address (see HostCode). The host picks the save that everybody
+/// plays, and can let the others pick too. Everybody else plays along without
+/// touching their own saves, sees the others who are in the same place, and can chat.
 /// </summary>
 public partial class Online : Node
 {
     private const string Game = "SMB2DE";
-    private const byte Version = 1;
+    private const byte Version = 2;
     public const int MaxPlayers = 8;
     private const int MaxOthers = MaxPlayers - 1;
     private const int MaxSprites = 24;
@@ -48,7 +49,8 @@ public partial class Online : Node
     public const int NameLength = 16;
     public const int ChatLength = 100;
 
-    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5;
+    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7;
+    private const long HostId = 1;
 
     public sealed class Other
     {
@@ -56,6 +58,7 @@ public partial class Online : Node
         public int Number;
         public double X, Y;
         public Appearance Look = new();
+        public int? Level; // where they are, or were last, in the game that is being played
         public readonly Queue<double> Chats = new();
     }
 
@@ -111,6 +114,16 @@ public partial class Online : Node
 
     /// <summary>The connection was made, or something else about it is new.</summary>
     public event Action Changed;
+
+    /// <summary>Whether the host lets the others pick the save.</summary>
+    public bool OthersPick { get; private set; }
+
+    /// <summary>The save everybody plays, or null while nobody has picked one.</summary>
+    public SharedGame Picked { get; private set; }
+    private long _pickedBy;
+
+    /// <summary>Somebody else picked a save just now.</summary>
+    public event Action GamePicked;
 
     private (string Address, int Port) _host;
     private int _tries;
@@ -180,6 +193,7 @@ public partial class Online : Node
 
         Use(peer);
         Hosting = Connected = true;
+        OthersPick = _settings["online/others_pick"] == 1;
         (Port, OverWifi) = (port, overWifi);
         _ownAddress = LocalAddress();
 
@@ -362,7 +376,8 @@ public partial class Online : Node
     {
         _net?.MultiplayerPeer?.Close();
         _net = null;
-        Connected = Hosting = false;
+        Connected = Hosting = OthersPick = false;
+        Picked = null;
         _others.Clear();
     }
 
@@ -541,6 +556,96 @@ public partial class Online : Node
         }
     }
 
+    // --- Which save is played ------------------------------------------------
+
+    public bool MayPick => Connected && (Hosting || OthersPick);
+
+    /// <summary>Whether somebody else's save is being played, which this player can play along with.</summary>
+    public bool CanJoinIn => Connected && Picked != null && _pickedBy != OwnId;
+
+    private long OwnId => _net?.GetUniqueId() ?? 0;
+
+    public void SetOthersPick(bool allowed)
+    {
+        OthersPick = allowed;
+        _settings["online/others_pick"] = allowed ? 1 : 0;
+        _settings.Save();
+        SendRoom(0, true);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The save this player picked is the one everybody plays now, or with null it is over.</summary>
+    public void PickGame(SharedGame game)
+    {
+        if (Hosting)
+        {
+            ShareGame(HostId, game);
+        }
+        else if (Connected)
+        {
+            Send(Pick, HostId, w => WriteGame(w, game));
+        }
+    }
+
+    /// <summary>Back on the title screen. The room stays as it is.</summary>
+    public void BackInLobby()
+    {
+        if (Connected && Picked != null && _pickedBy == OwnId)
+        {
+            PickGame(null);
+        }
+    }
+
+    /// <summary>The save to play along with, at the level where whoever picked it is by now.</summary>
+    public SharedGame GameNow => Picked is { } game && _others.TryGetValue(_pickedBy, out var other) && other.Level is { } level ? game with { Level = level } : Picked;
+
+    private static void WriteGame(BinaryWriter to, SharedGame game)
+    {
+        to.Write(game != null);
+        game?.Write(to);
+    }
+
+    /// <summary>The host tells everybody, or one who is new.</summary>
+    private void SendRoom(long to, bool late)
+    {
+        if (_others.Count > 0)
+        {
+            Send(Room, to, w =>
+            {
+                w.Write(OthersPick);
+                w.Write(late);
+                w.Write(_pickedBy);
+                WriteGame(w, Picked);
+            });
+        }
+    }
+
+    private void ShareGame(long by, SharedGame game)
+    {
+        UseGame(by, game, false);
+        SendRoom(0, false);
+    }
+
+    private void UseGame(long by, SharedGame game, bool late)
+    {
+        var isNew = game != null && !late;
+        (Picked, _pickedBy) = (game, by);
+
+        if (isNew && _others.TryGetValue(by, out var other))
+        {
+            other.Level = null;
+            AddLine($"{other.Name} STARTED {Levels.Name(game.Level)}", NoticeColor);
+        }
+
+        Changed?.Invoke();
+
+        // Whoever just came decides for themselves.
+        if (isNew && by != OwnId)
+        {
+            GamePicked?.Invoke();
+        }
+    }
+
     // --- Receiving -----------------------------------------------------------
 
     private void OnGone(long id)
@@ -548,6 +653,12 @@ public partial class Online : Node
         if (_others.Remove(id, out var other))
         {
             AddLine(other.Name + " LEFT", NoticeColor);
+
+            if (Hosting && Picked != null && id == _pickedBy)
+            {
+                ShareGame(HostId, null);
+            }
+
             Changed?.Invoke();
         }
     }
@@ -597,11 +708,36 @@ public partial class Online : Node
 
                 _others[id] = new Other { Name = name, Number = number };
                 AddLine(name + " JOINED", NoticeColor);
+
+                if (Hosting)
+                {
+                    SendRoom(id, true);
+                }
+
                 Changed?.Invoke();
             }
             else if (!_others.TryGetValue(id, out var other))
             {
                 return;
+            }
+            else if (kind == Room)
+            {
+                if (id == HostId && !Hosting)
+                {
+                    OthersPick = reader.ReadBoolean();
+                    var late = reader.ReadBoolean();
+                    var by = reader.ReadInt64();
+                    UseGame(by, reader.ReadBoolean() ? SharedGame.Read(reader) : null, late);
+                }
+            }
+            else if (kind == Pick)
+            {
+                var game = reader.ReadBoolean() ? SharedGame.Read(reader) : null;
+
+                if (Hosting && (game == null ? _pickedBy == id : OthersPick))
+                {
+                    ShareGame(id, game);
+                }
             }
             else if (kind == State)
             {
@@ -629,6 +765,11 @@ public partial class Online : Node
                 }
 
                 other.Look = look;
+
+                if (look.Place != 0)
+                {
+                    other.Level = Math.Min((int)(byte)(look.Place >> 8), Levels.Last);
+                }
             }
             else if (kind == Chat && packet.Length <= 400)
             {

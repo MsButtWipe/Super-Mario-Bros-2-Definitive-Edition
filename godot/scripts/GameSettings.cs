@@ -80,6 +80,8 @@ public sealed class GameSettings
         ("touch", "pause_button", 1, 1),
         ("touch", "back_button", 1, 1),
 
+        ("online", "others_pick", 0, 1),
+
         // Only in this game
         ("gameplay", "fast_forward", 0, 2),
         ("gameplay", "fast_loading", 1, 1),

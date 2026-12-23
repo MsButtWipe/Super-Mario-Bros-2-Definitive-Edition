@@ -6,6 +6,18 @@ namespace Smb2Godot;
 /// <summary>What the settings and Marathon show over a level.</summary>
 public partial class MenuOverlay
 {
+    private void DrawChatButton()
+    {
+        if (_main.ShowsChatButton)
+        {
+            var at = _main.ChatButton - Position;
+            DrawRect(new Rect2(at, Main.ChatButtonSize), TextColor);
+            DrawRect(new Rect2(at, Main.ChatButtonSize).Grow(-1), new Color(0.06f, 0.04f, 0.12f));
+            DrawRect(new Rect2(at + new Vector2(3, 3), new Vector2(10, 6)), TextColor);
+            DrawColoredPolygon(new[] { at + new Vector2(5, 9), at + new Vector2(9, 9), at + new Vector2(5, 12) }, TextColor);
+        }
+    }
+
     private void DrawHud(Rect2 view)
     {
         if (IsOpen && !Chatting)

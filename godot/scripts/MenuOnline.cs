@@ -98,15 +98,26 @@ public partial class MenuOverlay
     private List<MenuItem> RoomItems()
     {
         _overWifi = Net.OverWifi;
-        var items = new List<MenuItem>
+        var items = new List<MenuItem>();
+
+        if (Net.CanJoinIn)
         {
-            Item("PLAY", OpenStory),
-            new() { Label = "SAVE", Value = () => $"FILE {Saves.Slot} - {Progress.Describe(Saves.Slot)}", Activate = () => { _erasing = false; _pickingSave = true; GoTo(Page.Files); } },
-            Item("CHAT", () => { if (Net.CanChat) OpenChat(true); }),
-        };
+            items.Add(Item("JOIN IN", JoinIn));
+        }
+
+        if (Net.MayPick)
+        {
+            items.Add(Item("PLAY", OpenStory));
+            items.Add(new() { Label = "SAVE", Value = () => $"FILE {Saves.Slot} - {Progress.Describe(Saves.Slot)}", Activate = () => { _erasing = false; _pickingSave = true; GoTo(Page.Files); } });
+        }
+
+        items.Add(Item("CHAT", () => { if (Net.CanChat) OpenChat(true); }));
 
         if (Net.Hosting)
         {
+            void Change() => Net.SetOthersPick(!Net.OthersPick);
+            items.Add(new() { Label = "OTHERS PICK SAVE", Value = () => OnOff[Net.OthersPick ? 1 : 0], Activate = Change, Adjust = _ => Change() });
+
             if (!_overWifi)
             {
                 items.Add(new() { Label = "INTERNET", Value = () => Net.AskingRouter ? "..." : CodeOr(Net.InternetCode), Activate = () => CopyCode(Net.InternetCode, "no_internet") });
@@ -125,6 +136,24 @@ public partial class MenuOverlay
         items.Add(Item(Net.Hosting ? "STOP HOSTING" : "LEAVE GAME", () => { Net.Leave(); GoTo(StartPage); }));
         items.Add(Item("BACK", Back));
         return items;
+    }
+
+    /// <summary>Plays the save that somebody else picked. This player's own stays as it is.</summary>
+    private void JoinIn()
+    {
+        if (Net.CanJoinIn)
+        {
+            PlayRun?.Invoke(new RunPlan(RunKind.Story, Continue: true, Along: Net.GameNow));
+        }
+    }
+
+    /// <summary>Everybody who waits in the room starts together. Whoever does something else finds JOIN IN there later.</summary>
+    public void OnGamePicked()
+    {
+        if (IsOpen && _page == Page.Online)
+        {
+            JoinIn();
+        }
     }
 
     private static string CodeOr(string code) => code == "" ? "?" : code;
@@ -236,8 +265,15 @@ public partial class MenuOverlay
         if (IsOpen && _page is Page.Online or Page.Wifi)
         {
             var (item, error) = (_items.ElementAtOrDefault(_selected), _netError);
+            var couldJoin = _items.Exists(i => i.Label == "JOIN IN");
             GoTo(_page);
             _selected = Math.Max(0, _items.FindIndex(i => i.Label == item?.Label && i.Id == item.Id));
+
+            if (_page == Page.Online && Net.CanJoinIn && !couldJoin)
+            {
+                _selected = 0; // what everybody waited for
+            }
+
             _netError = error;
         }
     }
@@ -289,7 +325,7 @@ public partial class MenuOverlay
             Page.Wifi => Net.Finder.Games.Any() ? "CHOOSE A GAME TO JOIN IT."
                 : "LOOKING FOR GAMES ON THIS WI-FI... ONE PLAYER HOSTS, AND THE GAME SHOWS UP HERE FOR THE OTHERS.",
             _ => Net.Rejoining ? "CONNECTION LOST. TRYING AGAIN..." : Net.Connected ? RoomNote() : Net.Active ? "PLEASE WAIT..."
-                : "EVERYONE PLAYS THEIR OWN GAME, AND SEES THE OTHERS IN THE SAME LEVEL.",
+                : "THE HOST PICKS THE SAVE, AND EVERYONE SEES THE OTHERS IN THE SAME LEVEL.",
         };
         var y = HasBigButtons ? 60 : _page == Page.Wifi || (_page == Page.Online && Net.InRoom) ? ListY + (_items.Count * ListSpacing) + 4 : 112;
         DrawNote(_netError != "" ? OnlineErrorText(_netError) : note, y, _netError != "" ? WarningColor : DimColor);
@@ -297,12 +333,17 @@ public partial class MenuOverlay
 
     private string RoomNote()
     {
-        var names = Net.Others.Select(o => o.Name).Prepend(Net.OwnName).ToList();
+        var names = Net.Others.Select(o => o.Look.Place != 0 && o.Level is { } level ? $"{o.Name} {Levels.Name(level)}" : o.Name).Prepend(Net.OwnName).ToList();
         var players = $"PLAYERS {names.Count} OF {Online.MaxPlayers}: {string.Join(", ", names)}";
 
         if (Net.Hosting && Net.OverWifi && names.Count == 1)
         {
             return "THE OTHERS FIND THIS GAME UNDER MULTIPLAYER, WI-FI. IF NOT, THIS CODE WORKS IN ONLINE.";
+        }
+
+        if (!Net.MayPick && !Net.CanJoinIn)
+        {
+            return "WAITING FOR THE HOST TO START\n" + players;
         }
 
         return Net.Hosting && names.Count == 1 ? "CHOOSE A CODE TO COPY IT. AT HOME IS FOR PLAYERS ON THE SAME NETWORK.\n" + players : players;

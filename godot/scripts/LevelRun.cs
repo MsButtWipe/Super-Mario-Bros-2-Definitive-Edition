@@ -6,8 +6,11 @@ namespace Smb2Godot;
 public enum RunKind { Story, FullMarathon, LevelMarathon, ChallengeHunt, EggHunt }
 
 /// <summary>What the player chose to play in the menu.</summary>
-public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, bool Continue = false)
+public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, bool Continue = false, SharedGame Along = null)
 {
+    /// <summary>The story of this player's own save, and not one that somebody else picked online.</summary>
+    public bool OwnStory => Kind == RunKind.Story && Along == null;
+
     /// <summary>One level that starts over until it is finished.</summary>
     public bool OneLevel => Kind is not (RunKind.Story or RunKind.FullMarathon);
 }
@@ -24,7 +27,7 @@ public sealed class LevelRun
     private const ushort Contributions = 0x062D;
     private const byte SafeLives = 4; // shown as 3, and never runs out
 
-    private static readonly string[] ContributionNames = { "mario", "princess", "toad", "luigi" };
+    public static readonly string[] ContributionNames = { "mario", "princess", "toad", "luigi" };
 
     private readonly Nescafe.Console _console;
     private readonly CpuMemory _ram;
@@ -80,7 +83,7 @@ public sealed class LevelRun
         {
             if (_begin && Plan.Continue)
             {
-                cpu.A = (byte)Math.Clamp(progress.Get("story/lives", 3), 1, 255);
+                cpu.A = (byte)Math.Clamp(Plan.Along?.Lives ?? progress.Get("story/lives", 3), 1, 255);
             }
         });
 
@@ -106,7 +109,7 @@ public sealed class LevelRun
         Hook("WarpZone", () => OnEnd(true));
         Hook("Ending", () =>
         {
-            if (Plan?.Kind == RunKind.Story && !_party.Active)
+            if (Plan?.OwnStory == true && !_party.Active)
             {
                 // Nothing is left to continue.
                 progress.Set(("story/cleared", 1), ("story/level", -1));
@@ -142,19 +145,19 @@ public sealed class LevelRun
             return;
         }
 
-        var level = Plan.OneLevel ? Plan.Level : Math.Clamp(_progress.Get("story/level"), 0, Levels.Last);
+        var level = Plan.OneLevel ? Plan.Level : Plan.Along?.Level ?? Math.Clamp(_progress.Get("story/level"), 0, Levels.Last);
         _ram.Write(World, (byte)Levels.World(level));
         _ram.Write(Level, (byte)level);
         _ram.Write(LevelInit, (byte)level);
 
         if (Plan.Continue)
         {
-            _ram.Write(Continues, (byte)Math.Clamp(_progress.Get("story/continues", 2), 0, 2));
-            _ram.Write(PlayerCharacter, (byte)(_progress.Get("story/character") & 3));
+            _ram.Write(Continues, (byte)Math.Clamp(Plan.Along?.Continues ?? _progress.Get("story/continues", 2), 0, 2));
+            _ram.Write(PlayerCharacter, (byte)((Plan.Along?.Character ?? _progress.Get("story/character")) & 3));
 
             for (var i = 0; i < 4; i++)
             {
-                _ram.Write((ushort)(Contributions + i), (byte)Math.Clamp(_progress.Get("story/" + ContributionNames[i]), 0, 99));
+                _ram.Write((ushort)(Contributions + i), (byte)Math.Clamp(Plan.Along?.Contributions[i] ?? _progress.Get("story/" + ContributionNames[i]), 0, 99));
             }
         }
 
@@ -172,12 +175,12 @@ public sealed class LevelRun
             return;
         }
 
-        if (Plan.Kind == RunKind.Story || Plan.Kind == RunKind.FullMarathon)
+        if (Plan.OwnStory || Plan.Kind == RunKind.FullMarathon)
         {
             _progress.Visit(level);
         }
 
-        if (Plan.Kind == RunKind.Story && !_party.Active)
+        if (Plan.OwnStory && !_party.Active)
         {
             var values = new (string, int)[9];
             values[0] = ("story/level", level);

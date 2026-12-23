@@ -1405,11 +1405,12 @@ public partial class MenuOverlay : Node2D
         }
     }
 
-    // Where a finger on a long list went down, and whether it has moved the list
-    private float? _fingerFrom;
-    private bool _fingerMoved;
+    // Where a finger in the settings went down, or last moved them on
+    private Vector2? _fingerFrom;
+    private bool _fingerMoved, _fingerAcross;
+    private const float SwipeStep = 48;
 
-    /// <summary>In the settings, a finger can drag the list. So a tap only counts when it is let go.</summary>
+    /// <summary>In the settings, a finger can drag the list, or swipe to the next tab. So a tap only counts when it is let go.</summary>
     private bool HandleFinger(InputEventMouse mouse)
     {
         var point = mouse.Position;
@@ -1417,17 +1418,28 @@ public partial class MenuOverlay : Node2D
         switch (mouse)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
-                when _page == Page.Settings && point.Y >= RowsY && Panel.HasPoint(point) && !OnSlider(point):
-                (_fingerFrom, _fingerMoved) = (point.Y, false);
+                when _page == Page.Settings && Panel.HasPoint(point) && !OnSlider(point):
+                (_fingerFrom, _fingerMoved, _fingerAcross) = (point, false, false);
                 return true;
 
             case InputEventMouseMotion when _fingerFrom is { } from:
-                var rows = (int)((from - point.Y) / RowHeight);
+                var across = point.X - from.X;
+
+                if (Math.Abs(across) >= SwipeStep && (_fingerAcross || !_fingerMoved))
+                {
+                    _fingerMoved = _fingerAcross = true;
+                    _fingerFrom = point;
+                    Blip();
+                    SwitchTab(across < 0 ? 1 : -1);
+                    return true;
+                }
+
+                var rows = _fingerAcross || Math.Abs(across) > Math.Abs(point.Y - from.Y) ? 0 : (int)((from.Y - point.Y) / RowHeight);
 
                 if (rows != 0)
                 {
                     _fingerMoved = true;
-                    _fingerFrom = from - (rows * RowHeight);
+                    _fingerFrom = from - new Vector2(0, rows * RowHeight);
                     _scroll = Math.Clamp(_scroll + rows, 0, Math.Max(0, _items.Count - VisibleRows));
                     _selected = _selected < 0 ? _selected : Math.Clamp(_selected, _scroll, _scroll + VisibleRows - 1);
                 }
@@ -1662,6 +1674,7 @@ public partial class MenuOverlay : Node2D
         if (_main.Online != null)
         {
             DrawChat(view);
+            DrawChatButton();
         }
 
         if (_settings["video/show_fps"] == 1)

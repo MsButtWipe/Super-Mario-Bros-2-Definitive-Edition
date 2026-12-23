@@ -50,8 +50,66 @@ public partial class Main
     public static readonly Vector2 PauseButtonSize = new(16, 16);
     public Vector2 PauseButton => new(_menu.ViewSize.X - 22, 6);
 
+    // Everybody can chat with a click, as long as the mouse is in use.
+    private const double ChatButtonTime = 3;
+    public static readonly Vector2 ChatButtonSize = new(16, 14);
+    public bool ShowsChatButton => _menu.CanChat && !_touch.Visible && _mouseIdle < ChatButtonTime && _settings["mouse/menus"] == 1;
+    public Vector2 ChatButton => _menu.ViewSize - ChatButtonSize - new Vector2(4, _settings["visuals/show_buttons"] == 1 && ShowsLevel ? 26 : 4);
+
+    // How far a finger goes to move on by one character, and the least that isn't a tap
+    private const float SwipeStep = 48, SwipeLeast = 14;
+    private Vector2? _swipeFrom;
+    private bool _swiped;
+    private int _swipes;
+    private int _swipeTimer;
+
+    /// <summary>A finger goes through the characters like through pages. A tap chooses one, when it is let go.</summary>
+    private bool SwipeCharacters(InputEventMouse finger)
+    {
+        if (finger.Device != (int)InputEvent.DeviceIdEmulation || _screen != GameScreen.CharacterSelect || _party.Active)
+        {
+            _swipeFrom = null;
+            return false;
+        }
+
+        var point = ((InputEventMouse)MakeInputLocal(finger)).Position;
+
+        if (finger is InputEventMouseButton { Pressed: true })
+        {
+            (_swipeFrom, _swiped) = (point, false);
+            return true;
+        }
+
+        if (_swipeFrom is not { } from)
+        {
+            return false;
+        }
+
+        var across = point.X - from.X;
+        var ends = finger is InputEventMouseButton;
+
+        if (Math.Abs(across) >= SwipeStep || (ends && !_swiped && Math.Abs(across) >= SwipeLeast))
+        {
+            _swiped = true;
+            _swipes -= Math.Sign(across);
+            _swipeFrom = from + new Vector2(SwipeStep * Math.Sign(across), 0);
+        }
+        else if (ends && !_swiped)
+        {
+            ClickScreen(point);
+        }
+
+        if (ends)
+        {
+            _swipeFrom = null;
+        }
+
+        return true;
+    }
+
     private void StopMouse()
     {
+        _swipes = _swipeTimer = 0;
         _mouseLeft = _mouseRight = _mouseMiddle = _mouseWalking = false;
         _mouseLeftTap = _mouseRightTap = false;
         _mouseUp = 0;

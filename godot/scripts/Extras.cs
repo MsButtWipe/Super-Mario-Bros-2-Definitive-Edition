@@ -30,6 +30,7 @@ public sealed class Extras
     private readonly Party _party;
     private readonly Progress _progress;
     private int _level = -1;
+    private bool _own = true; // the story of this player's own save
 
     public bool TouchRuns => _party.TouchRuns;
 
@@ -118,17 +119,18 @@ public sealed class Extras
     public void Begin(RunPlan plan)
     {
         Kind = plan.Kind;
+        _own = plan.OwnStory;
 
         if (plan.Continue)
         {
-            Score.Total = _progress.Get("story/score");
+            Score.Total = plan.Along?.Score ?? _progress.Get("story/score");
         }
     }
 
     /// <summary>The story is saved at every character select.</summary>
     private void SaveScore()
     {
-        if (Kind == RunKind.Story && !_party.Active)
+        if (_own && !_party.Active)
         {
             _progress.Set("story/score", Score.Total);
         }
