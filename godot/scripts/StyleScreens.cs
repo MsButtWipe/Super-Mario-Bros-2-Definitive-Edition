@@ -123,6 +123,12 @@ public sealed partial class StyleRenderer
         {
             DrawPieces(picture);
             FillSides(picture);
+
+            if (IsSelect(picture))
+            {
+                WidenStage();
+            }
+
             DrawText(picture);
             return true;
         }
@@ -155,6 +161,11 @@ public sealed partial class StyleRenderer
         if (picture.Curtain)
         {
             DrawCurtainFrame(picture);
+
+            if (_width > 256 && IsSelect(picture))
+            {
+                Curtains.Draw(_pixels, _width, _nesLeft);
+            }
         }
 
         DrawText(picture);
@@ -228,6 +239,86 @@ public sealed partial class StyleRenderer
                 line[x] = line[Math.Max((2 * to) - 1 - x, from)];
             }
         }
+    }
+
+    private Curtains<int> _curtains;
+
+    // Nothing else around them is without any blue.
+    private static bool IsCurtain(int rgb) => ((rgb >> 16) & 255) == 0 && (rgb & 255) > 60;
+
+    private Curtains<int> Curtains
+    {
+        get
+        {
+            static int Red(int red) => red | (255 << 24);
+            static bool IsGold(int rgb) => ((rgb >> 8) & 255) > 90;
+
+            return _curtains ??= Style == Styles.Advance
+                ? new(Style, new[] { Red(0x6B), Red(0x84), Red(0x9C), Red(0xB5), Red(0xCE) }, Red(0xFF), IsGold, IsCurtain)
+                : new(Style, new[] { Red(0x42), Red(0x5A), Red(0x7B), Red(0x9C), Red(0xBD) }, Red(0xFF), IsGold, IsCurtain);
+        }
+    }
+
+    private bool IsSelect(StylePack.Picture picture) => Array.IndexOf(_pack.Pictures, picture) is >= StylePack.SelectPicture and < StylePack.SelectPicture + 4;
+
+    // Of the stage of Advance: under its roof, where its floor ends, the bar
+    // there, and how wide the posts at its sides are, the last with their foot
+    private const int StageTop = 56, StageBottom = 177, BarBottom = 185, MasksTop = 38, MaskSpace = 32, Post = 8, Foot = 16;
+
+    /// <summary>The stage of Advance goes on to the edges of the view, with its posts there and more of its curtains.</summary>
+    private void WidenStage()
+    {
+        if (_nesLeft <= 0)
+        {
+            return;
+        }
+
+        var right = _width - _nesLeft - 256;
+        var grass = _pixels[(238 * _width) + _nesLeft + 64];
+
+        for (var y = MasksTop; y < 240; y++)
+        {
+            var line = y * _width;
+            var foot = y is >= StageBottom and < BarBottom ? Foot : Post;
+
+            // From the outside in: at the left, and the same in a mirror at the right
+            for (var side = 0; side < 2; side++)
+            {
+                var space = side == 0 ? _nesLeft : right;
+                int At(int x) => line + (side == 0 ? x : _width - 1 - x);
+
+                if (y < StageTop)
+                {
+                    for (var x = space + 15; x >= 0; x--)
+                    {
+                        _pixels[At(x)] = _pixels[At(x + MaskSpace)];
+                    }
+
+                    continue;
+                }
+
+                for (var x = 0; x < foot; x++)
+                {
+                    _pixels[At(x)] = _pixels[At(space + 8 + x)];
+                }
+
+                // The top of the post is in front of the curtain.
+                for (var x = space + 22; y < StageTop + 8 && x >= space + 16; x--)
+                {
+                    if (!IsCurtain(_pixels[At(x)]))
+                    {
+                        _pixels[At(x)] = _pixels[At(x + 1)];
+                    }
+                }
+
+                for (var x = foot; y >= StageBottom && x < space + (y < BarBottom ? 24 : 16); x++)
+                {
+                    _pixels[At(x)] = y < BarBottom ? _pixels[At(space + 24)] : grass;
+                }
+            }
+        }
+
+        Curtains.Draw(_pixels, _width, _nesLeft);
     }
 
     private static int Mix(int rgb, int share, int under, int underShare)

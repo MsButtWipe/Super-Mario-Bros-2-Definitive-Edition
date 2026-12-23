@@ -347,7 +347,10 @@ public sealed class WideRenderer
         }
     }
 
-    /// <summary>Moves the diamond frame out to the edges and widens the curtain behind it.</summary>
+    // Black, dark red and red
+    private readonly Curtains<byte> _curtains = new(Styles.Classic, new byte[] { 0x0F, 0x06, 0x06, 0x16 }, 0x16, c => (c & 0x3F) == 0x28, c => (c & 0x3F) is 0x06 or 0x16 or 0x28);
+
+    /// <summary>Moves the diamond frame out to the edges and draws the rest of the curtains.</summary>
     private void ExtendCharacterSelect()
     {
         var frame = _console.Ppu.BitmapData;
@@ -389,6 +392,8 @@ public sealed class WideRenderer
                 _row[line + x] = frame[source + from];
             }
         }
+
+        _curtains.Draw(_row, _width, NesLeft);
     }
 
     private bool _wasWide;
