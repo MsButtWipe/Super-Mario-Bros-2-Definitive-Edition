@@ -27,16 +27,24 @@ public partial class MenuOverlay
         if (Account.SignedIn)
         {
             _ = Account.Sync();
+            _ = Transfer.KeepUp();
         }
     }
 
     /// <summary>The account or its save changed, maybe while its page is open.</summary>
     public void RefreshAccount()
     {
-        if (IsOpen && _page == Page.Account && !_waiting)
+        // Signed out on another page of the account
+        if (IsOpen && !_waiting && !Account.SignedIn && _page is Page.Saves or Page.Mods or Page.Devices or Page.Unlink or Page.Send or Page.Linking)
+        {
+            GoTo(Page.Account);
+            return;
+        }
+
+        if (IsOpen && _page is Page.Account or Page.Devices && !_waiting)
         {
             var selected = _selected;
-            GoTo(Page.Account);
+            GoTo(_page);
             _selected = Math.Min(selected, _items.Count - 1);
         }
     }
@@ -82,6 +90,9 @@ public partial class MenuOverlay
         {
             FileRow(),
             Item("SYNC NOW", () => _ = Account.Sync()),
+            Item("OTHER DEVICES", OpenDevices),
+            Item("WHAT TO SAVE", () => GoTo(Page.Saves)),
+            Item("MODS", () => GoTo(Page.Mods)),
             Item("LOG OUT", () => Wait(Account.LogOut(), () => GoTo(Page.Account))),
             Item("DELETE ACCOUNT", () => OpenForm(Form.Delete)),
             Item("BACK", Back),
@@ -208,6 +219,7 @@ public partial class MenuOverlay
             if (Account.SignedIn)
             {
                 _ = Account.Sync();
+                _ = Transfer.KeepUp();
             }
         });
     }
@@ -231,7 +243,7 @@ public partial class MenuOverlay
 
         _waiting = false;
 
-        if (IsOpen && _page is Page.Account or Page.AccountForm)
+        if (IsOpen && InAccount)
         {
             then();
         }
@@ -259,6 +271,17 @@ public partial class MenuOverlay
         "repeat" => "THE TWO PASSWORDS\nARE DIFFERENT.",
         "too_large" => "THIS FILE IS TOO BIG\nTO STORE ONLINE.",
         "damaged_save" => "THE ONLINE SAVE COULDN'T BE\nREAD. NOTHING WAS CHANGED.",
+        "network" => "THIS NETWORK CAN'T BE USED.\nCHECK YOUR WI-FI, THEN\nTRY AGAIN.",
+        "damaged" => "THE COPY ARRIVED DAMAGED.\nTRY AGAIN.",
+        "not_in_drive" => "THERE IS NO COPY IN YOUR\nGOOGLE DRIVE.",
+        "drive_not_linked" => "GOOGLE DRIVE ISN'T LINKED\nANYMORE.",
+        "drive_offline" => "CAN'T REACH GOOGLE DRIVE.\nTRY AGAIN LATER.",
+        "drive_refused" => "GOOGLE DRIVE REFUSED.\nIT MAY BE FULL.",
+        "drive_unavailable" => "GOOGLE DRIVE CAN'T BE\nLINKED YET.",
+        "link_expired" => "THAT TOOK TOO LONG.\nTRY AGAIN.",
+        "no_mods" => "THERE ARE NO MODS ON\nTHIS DEVICE.",
+        "mods_too_large" => "YOUR MODS ARE TOO LARGE\nTO SAVE TOGETHER.",
+        "mods_unreadable" => "THE MODS COULDN'T BE READ.",
         _ => "SOMETHING WENT WRONG ON\nTHE SERVER. TRY AGAIN LATER.",
     };
 
@@ -299,6 +322,10 @@ public partial class MenuOverlay
                 }
 
                 DrawLines("KEEP THIS CODE SOMEWHERE\nSAFE. IT IS THE ONLY WAY\nBACK IN IF YOU FORGET YOUR\nPASSWORD, AND IT IS SHOWN\nONLY ONCE.", 160, TextColor);
+                break;
+
+            case not Page.Account:
+                DrawDevices();
                 break;
 
             default:

@@ -33,6 +33,14 @@ public sealed class Accounts
         public int Revision { get; set; }
         public string Synced { get; set; } = ""; // the hash of what was last synced
         public long SyncedAt { get; set; }
+        public string SyncedMajor { get; set; } = ""; // the same without what never needs a decision
+
+        // What the account knows about the player's own copy of the game, see ImportTransfer
+        public bool Imported { get; set; }
+        public bool DriveAvailable { get; set; }
+        public bool DriveLinked { get; set; }
+        public bool InDrive { get; set; }
+        public string PairKey { get; set; } = "";
     }
 
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
@@ -63,6 +71,38 @@ public sealed class Accounts
     public Func<bool> CanReplace { get; set; } = () => false;
 
     public event Action Changed;
+
+    /// <summary>The save file was replaced with that of the account.</summary>
+    public event Action Received;
+
+    internal Session Current => _session;
+
+    /// <summary>Changes something in the sign-in, unless it is another one by now.</summary>
+    internal void Keep(Session session, Action<Session> change)
+    {
+        if (session == _session && SignedIn)
+        {
+            change(_session);
+            SaveSession();
+            Changed?.Invoke();
+        }
+    }
+
+    internal static string SessionIn(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(text, SaveJson.Default.Session)?.PairKey ?? "";
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
+
+    internal bool IsOwnAddress(string url) => url.StartsWith(_server + "/", StringComparison.Ordinal);
+
+    internal Task<(JsonElement Answer, string Error)> Ask(HttpMethod method, string path) => Request(method, path, method == HttpMethod.Get ? null : new(), false);
 
     public Accounts(Progress progress, string server)
     {
@@ -204,12 +244,19 @@ public sealed class Accounts
             var revision = Number(remote, "revision");
             var data = Text(remote, "data");
             var (localData, localHash) = Pack();
-            var localIsNew = localHash != _session.Synced && !Progress.IsEmpty(_progress.Slot);
+            var localIsNew = localHash != _session.Synced && (!Progress.IsEmpty(_progress.Slot) || _session.Revision > 0);
             var remoteIsNew = revision > 0 && revision != _session.Revision;
 
-            if (remoteIsNew && localIsNew && HashOf(data) != localHash)
+            var (ours, theirs) = (MajorOf(localData), MajorOf(data));
+            var both = remoteIsNew && localIsNew && HashOf(data) != localHash;
+
+            if (both && ours != theirs && (theirs == "" || (ours != _session.SyncedMajor && theirs != _session.SyncedMajor)))
             {
                 _conflict = (revision, data);
+            }
+            else if (both && ours != theirs && theirs == _session.SyncedMajor)
+            {
+                await Upload(localData, localHash, revision); // only something like the settings is new there
             }
             else if (remoteIsNew)
             {
@@ -244,6 +291,7 @@ public sealed class Accounts
         {
             _session.Revision = Number(answer, "revision");
             _session.Synced = hash;
+            _session.SyncedMajor = MajorOf(data);
             _session.SyncedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             SaveSession();
         }
@@ -265,9 +313,11 @@ public sealed class Accounts
 
         _session.Revision = revision;
         _session.Synced = HashOf(data);
+        _session.SyncedMajor = MajorOf(data);
         _session.SyncedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         SaveSession();
         _progress.Reload();
+        Received?.Invoke();
     }
 
     /// <summary>The player chose which of two saves to keep.</summary>
@@ -305,6 +355,7 @@ public sealed class Accounts
     private (string Data, string Hash) Pack()
     {
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var choices = _progress.ReadFile(CloudSaves.ChoicesFile);
 
         if (Directory.Exists(_progress.Folder))
         {
@@ -312,7 +363,7 @@ public sealed class Accounts
             {
                 var name = Path.GetRelativePath(_progress.Folder, file).Replace('\\', '/');
 
-                if (SafeName.IsMatch(name))
+                if (SafeName.IsMatch(name) && CloudSaves.IsKept(name, choices))
                 {
                     files[name] = File.ReadAllText(file);
                 }
@@ -333,6 +384,21 @@ public sealed class Accounts
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string HashOf(string data) => Hash(UnpackText(data) ?? "");
+
+    // What says how far someone got
+    private static string MajorOf(string data)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(UnpackText(data) ?? "");
+            return Hash(string.Join('\n', json.RootElement.GetProperty("files").EnumerateObject().Where(f => !CloudSaves.IsMinor(f.Name))
+                .OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.Name + "\n" + f.Value.GetString())));
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return "";
+        }
+    }
 
     private static string UnpackText(string data)
     {
@@ -397,6 +463,23 @@ public sealed class Accounts
 
                 Directory.Move(folder, backup);
                 File.Delete(Path.Combine(backup, SessionFile));
+
+                // What the account doesn't keep stays as it was here.
+                var choices = files.GetValueOrDefault(CloudSaves.ChoicesFile);
+
+                foreach (var file in Directory.GetFiles(backup, "*", SearchOption.AllDirectories))
+                {
+                    var name = Path.GetRelativePath(backup, file).Replace('\\', '/');
+
+                    if (SafeName.IsMatch(name) && !files.ContainsKey(name) && !CloudSaves.IsKept(name, choices))
+                    {
+                        files[name] = File.ReadAllText(file);
+                    }
+                    else if (name == CloudSaves.ModsFile && files.TryGetValue(name, out var theirs))
+                    {
+                        files[name] = CloudSaves.JoinMods(theirs, File.ReadAllText(file));
+                    }
+                }
             }
 
             foreach (var (name, text) in files)
@@ -418,14 +501,14 @@ public sealed class Accounts
     private static Task<string> MakeKey(string name, string password) => Task.Run(() => Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(
         Encoding.UTF8.GetBytes(password), Encoding.UTF8.GetBytes("smbde:" + name.ToLowerInvariant()), KeyIterations, HashAlgorithmName.SHA256, 32)).ToLowerInvariant());
 
-    private async Task<(JsonElement Answer, string Error)> Request(HttpMethod method, string path, Dictionary<string, object> body = null)
+    private async Task<(JsonElement Answer, string Error)> Request(HttpMethod method, string path, Dictionary<string, object> body = null, bool remember = true)
     {
         var session = _session;
         var (answer, error) = await Send(method, path, body);
 
         if (session == _session)
         {
-            LastError = error;
+            LastError = remember || error == "signed_out" ? error : LastError;
 
             if (error == "signed_out" && SignedIn)
             {

@@ -38,6 +38,7 @@ public sealed class DevTools
     public string UpdateSystem { get; private set; }
     /// <summary>Room for a camera at the left and right, as on a phone.</summary>
     public Vector2? Insets { get; private set; }
+    public string DriveServer { get; private set; }
     public bool NoRom { get; private set; }
     public bool Turbo { get; private set; }
 
@@ -57,6 +58,7 @@ public sealed class DevTools
                 case "--rom": RomPath = args[++i]; break;
                 case "--no-rom": NoRom = true; break;
                 case "--account-server": AccountServer = args[++i]; break;
+                case "--drive-server": DriveServer = args[++i]; break;
                 case "--update-server": UpdateServer = args[++i]; break;
                 case "--update-system": UpdateSystem = args[++i]; break;
                 case "--notch": Insets = args[++i].Split(',').Select(int.Parse).ToArray() is var sides ? new Vector2(sides[0], sides[1]) : null; break;

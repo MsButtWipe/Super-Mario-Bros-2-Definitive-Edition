@@ -71,6 +71,8 @@ public partial class Main : Node2D
     private LevelRun _run;
     private Progress _progress;
     private Accounts _accounts;
+    private ImportTransfer _transfer;
+    private NearbyCopy _nearby;
     private Updater _updates;
     private Extras _extras;
     private readonly YoshiHunt _hunt = new();
@@ -175,6 +177,12 @@ public partial class Main : Node2D
         MoveChild(_look, 0); // under the menu and the numbers
 
         _originalRom = FindRom();
+        _progress = new Progress(_settings.SaveSlot);
+        _accounts = new Accounts(_progress, _dev.AccountServer) { CanReplace = () => _console != null && _screen == GameScreen.Title && _menu.IsOpen };
+        ImportTransfer.IsPlayable = IsPlayable;
+        _transfer = new ImportTransfer(_accounts, _originalRom, PackDirectory, _dev.DriveServer, _dev.AccountServer != null);
+        _nearby = new NearbyCopy { Loopback = _dev.Loopback };
+        AddChild(_nearby);
 
         if (_originalRom == null)
         {
@@ -182,8 +190,18 @@ public partial class Main : Node2D
             return;
         }
 
-        _progress = new Progress(_settings.SaveSlot);
-        _accounts = new Accounts(_progress, _dev.AccountServer) { CanReplace = () => _screen == GameScreen.Title && _menu.IsOpen };
+        _accounts.Received += () =>
+        {
+            CloudSaves.UseSettings(_progress, _settings);
+            _settings.Apply();
+        };
+        _settings.Saved += () =>
+        {
+            if (_accounts.SignedIn && CloudSaves.KeepSettings(_progress, _settings))
+            {
+                _progress.Announce();
+            }
+        };
         _accounts.Changed += _menu.RefreshAccount;
         _updates = new Updater(_dev.UpdateServer, _dev.UpdateSystem);
         _updates.Changed += _menu.RefreshUpdates;
@@ -191,6 +209,7 @@ public partial class Main : Node2D
         var font = new NesFont(LoadChr(_originalRom));
         _touch.Font = font;
         _menu.Initialize(font, _settings, this);
+        _ = _transfer.KeepUp();
         _menu.PlayRun += StartRun;
         _menu.ShowStory += ShowStory;
         _menu.Leave += ReturnToTitle;
@@ -545,6 +564,8 @@ public partial class Main : Node2D
     public Progress Progress => _progress;
     public Achievements Achievements => _achievements;
     public Accounts Accounts => _accounts;
+    public ImportTransfer Transfer => _transfer;
+    public NearbyCopy Nearby => _nearby;
     public Updater Updates => _updates;
     public LevelRun Run => _run;
 
@@ -818,7 +839,7 @@ public partial class Main : Node2D
 
             try
             {
-                rom = RomPatcher.Apply(rom, File.ReadAllBytes(file));
+                rom = Directory.Exists(file) ? FolderPack.Apply(rom, _originalRom, file) : RomPatcher.Apply(rom, File.ReadAllBytes(file));
             }
             catch (Exception e)
             {
@@ -828,6 +849,20 @@ public partial class Main : Node2D
         }
 
         return rom;
+    }
+
+    /// <summary>Makes a new resource pack from the player's own copy. Returns its name, or null.</summary>
+    public string CreatePack()
+    {
+        try
+        {
+            return FolderPack.Create(PackDirectory, _originalRom);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning("Could not make a pack: " + e.Message);
+            return null;
+        }
     }
 
     public string PackDirectory => ProjectSettings.GlobalizePath(PackFolder);
@@ -871,7 +906,11 @@ public partial class Main : Node2D
         {
             candidates.Add(_dev.RomPath);
         }
-        else if (!_dev.NoRom)
+        else if (_dev.NoRom)
+        {
+            candidates.Add(UserRom);
+        }
+        else
         {
             candidates.Add("res://rom/smb2.nes");
             candidates.Add(Path.Combine(beside, "smb2.nes"));
@@ -919,7 +958,8 @@ public partial class Main : Node2D
 
     private void ShowRomPrompt()
     {
-        var prompt = new RomPrompt();
+        var prompt = new RomPrompt { Accounts = _accounts, Transfer = _transfer, Nearby = _nearby };
+        prompt.Got += Use;
         prompt.Again += () =>
         {
             if (FindRom() == null)
@@ -932,8 +972,13 @@ public partial class Main : Node2D
         };
         prompt.Chosen += path =>
         {
-            var data = Godot.FileAccess.GetFileAsBytes(path);
+            Use(Godot.FileAccess.GetFileAsBytes(path));
+        };
 
+        AddChild(prompt);
+
+        void Use(byte[] data)
+        {
             if (!IsPlayable(data))
             {
                 prompt.ShowProblem("That file is not a Super Mario Bros. 2 (USA) ROM.");
@@ -950,9 +995,7 @@ public partial class Main : Node2D
             }
 
             GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene);
-        };
-
-        AddChild(prompt);
+        }
     }
 
     private static byte[] LoadChr(byte[] rom)

@@ -17,7 +17,7 @@ public partial class MenuOverlay : Node2D
     {
         Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
         Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
-        Account, AccountForm, AccountCode, Updates,
+        Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
 
     private sealed class MenuItem
@@ -289,6 +289,11 @@ public partial class MenuOverlay : Node2D
         _dragging = false;
         _netError = "";
 
+        if (page != from)
+        {
+            Say("");
+        }
+
         switch (page)
         {
             case Page.Title:
@@ -429,6 +434,10 @@ public partial class MenuOverlay : Node2D
             case Page.Account: _items = AccountItems(); break;
             case Page.AccountForm: _items = FormItems(); break;
             case Page.AccountCode: _items = CodeItems(); break;
+            case Page.Saves: _items = SaveItems(); break;
+            case Page.Mods: _items = ModItems(); break;
+            case Page.Devices: _items = DeviceItems(); break;
+            case Page.Linking or Page.Unlink or Page.Send: _items = DeviceStepItems(); break;
             case Page.Updates: _items = UpdateItems(); break;
 
             case Page.Levels:
@@ -474,6 +483,10 @@ public partial class MenuOverlay : Node2D
             Page.Levels when page == Page.Marathon => "SINGLE LEVEL",
             Page.Levels => _choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "CHALLENGE HUNT",
             Page.AccountForm => FormTitle(_formKind),
+            Page.Saves => "WHAT TO SAVE",
+            Page.Mods => "MODS",
+            Page.Devices => "OTHER DEVICES",
+            Page.Send => "SEND OVER WI-FI",
             _ => "",
         };
 
@@ -514,6 +527,8 @@ public partial class MenuOverlay : Node2D
             case Page.Results: LeaveRun(); break;
             case Page.AccountForm: _form.Clear(); GoTo(Page.Account); break;
             case Page.AccountCode: break; // it is shown only once
+            case Page.Saves or Page.Mods or Page.Devices: GoTo(Page.Account); break;
+            case Page.Linking or Page.Unlink or Page.Send: GoTo(Page.Devices); break;
 
             case Page.Local:
             case Page.Online or Page.Wifi:
@@ -913,16 +928,27 @@ public partial class MenuOverlay : Node2D
             Item("REFRESH LIST", BuildTab, "LOOK FOR NEW PACKS"),
         };
 
+        // On Android, players can't reach the pictures.
+        if (OS.GetName() != "Android")
+        {
+            items.Add(Item("CREATE NEW PACK", () =>
+            {
+                ShowMessage(_main.CreatePack() is { } name ? "MADE " + name.ToUpperInvariant() : "COULD NOT MAKE IT");
+                BuildTab();
+            }, "EDIT THE GAME'S PICTURES"));
+        }
+
         if (OS.GetName() == "Android")
         {
             items.Insert(0, Item("ADD A MOD", ChoosePack, "AN .IPS OR .BPS FILE"));
         }
 
-        var files = Directory.Exists(_main.PackDirectory)
-            ? Directory.GetFiles(_main.PackDirectory).Select(Path.GetFileName)
-                .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".ips" or ".bps")
-                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList()
-            : new List<string>();
+        var files = FolderPack.List(_main.PackDirectory);
+
+        if (Account.SignedIn)
+        {
+            CloudSaves.KeepMods(Saves, files);
+        }
 
         // Forget packs that were deleted.
         if (_settings.ResourcePacks.RemoveAll(p => !files.Contains(p)) > 0)
@@ -1337,7 +1363,7 @@ public partial class MenuOverlay : Node2D
 
     /// <summary>Whether the last row leads to the first again. The same menus as in Super Mario Bros. Definitive Edition.</summary>
     private bool GoesAround => _page is Page.Files or Page.Multiplayer or Page.Local or Page.Join or Page.Online or Page.Wifi or Page.Host or Page.Code
-        or Page.Account or Page.AccountForm or Page.AccountCode or Page.Updates;
+        or Page.Updates || InAccount;
 
     private const int LevelColumns = 3;
 
@@ -1618,9 +1644,9 @@ public partial class MenuOverlay : Node2D
     }
 
     private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 80, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
-        Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 60, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Results ? 13 : 16;
-    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code or Page.Account or Page.AccountForm ? 224 : _page == Page.Join ? 200 : 160;
+        Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
+    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Results or Page.Account ? 13 : 16;
+    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code || InAccount ? 224 : _page == Page.Join ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -1660,6 +1686,8 @@ public partial class MenuOverlay : Node2D
         _noticeTime -= delta;
         _fitTime = _fitRow == (_page, _selected) ? _fitTime + delta : 0;
         _fitRow = (_page, _selected);
+
+        CheckDevicePages();
 
         // Looks for games as long as the list is on the screen
         if (Net?.Finder is { } finder && finder.Looking != (IsOpen && _page == Page.Wifi))
@@ -1977,7 +2005,7 @@ public partial class MenuOverlay : Node2D
             case Page.RunType: DrawRunType(); break;
             case Page.Levels: DrawLevels(); break;
             case Page.Results: DrawResults(); break;
-            case Page.Account or Page.AccountForm or Page.AccountCode: DrawAccount(); break;
+            case var _ when InAccount: DrawAccount(); break;
             case Page.Updates: DrawUpdates(); break;
 
             case Page.Credits:

@@ -80,9 +80,12 @@ public partial class WifiGames : Node
     public override void _ExitTree() => Stop();
 
     /// <summary>Every address of the networks this device is on. None without a network.</summary>
-    private string[] PlacesToAsk()
+    private string[] PlacesToAsk() => Loopback ? new[] { "127.0.0.1" } : Nearby();
+
+    /// <summary>Every address that shares its first three numbers with one of ours, on private networks only.</summary>
+    public static string[] Nearby()
     {
-        return Loopback ? new[] { "127.0.0.1" } : IP.GetLocalAddresses().Where(HostCode.IsLocal).Select(a => a[..a.LastIndexOf('.')]).Distinct()
+        return IP.GetLocalAddresses().Where(HostCode.IsLocal).Select(a => a[..a.LastIndexOf('.')]).Distinct()
             .SelectMany(network => Enumerable.Range(1, 254).Select(i => $"{network}.{i}")).ToArray();
     }
 
@@ -150,15 +153,17 @@ public partial class WifiGames : Node
 
         for (var i = 0; i < AddressesPerFrame && _toAsk.Count > 0; i++)
         {
-            Send(new { game = Game, t = "find" }, _toAsk.Pop(), Port);
+            Send(new() { ["t"] = "find" }, _toAsk.Pop(), Port);
         }
     }
 
-    private void Send(object message, string address, int port)
+    private void Send(Dictionary<string, object> message, string address, int port)
     {
+        message["game"] = Game;
+
         if (_socket.SetDestAddress(address, port) == Error.Ok)
         {
-            _socket.PutPacket(JsonSerializer.SerializeToUtf8Bytes(message));
+            _socket.PutPacket(JsonSerializer.SerializeToUtf8Bytes(message, SaveJson.Default.DictionaryStringObject));
         }
     }
 
@@ -177,7 +182,7 @@ public partial class WifiGames : Node
             if (kind == "find")
             {
                 var about = _about();
-                Send(new { game = Game, t = "here", id = _id, name = about.Name, port = about.Port, n = about.Players }, address, port);
+                Send(new() { ["t"] = "here", ["id"] = _id, ["name"] = about.Name, ["port"] = about.Port, ["n"] = about.Players }, address, port);
             }
 
             return;

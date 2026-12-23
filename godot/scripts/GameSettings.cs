@@ -530,6 +530,68 @@ public sealed class GameSettings
 
     // --- Saving --------------------------------------------------------------
 
+    /// <summary>The settings were saved.</summary>
+    public event Action Saved;
+
+    // These belong to one device: its screen.
+    private static readonly string[] OfDevice =
+    {
+        "video/mode", "video/hide_bars", "video/size", "video/scaling", "video/vsync", "video/frame_limit",
+    };
+
+    /// <summary>What the devices of one player can have in common, by name.</summary>
+    public IEnumerable<(string Name, string Value)> Shared()
+    {
+        foreach (var d in Definitions)
+        {
+            var name = d.Section + "/" + d.Key;
+
+            if (!OfDevice.Contains(name))
+            {
+                yield return (name, _values[name].ToString());
+            }
+        }
+
+        yield return ("controller/deadzone", Deadzone.ToString());
+
+        foreach (var (action, _) in Actions)
+        {
+            yield return ("keyboard/" + action, string.Join('|', _keys[action]));
+            yield return ("controller/" + action, string.Join('|', _pad[action]));
+        }
+    }
+
+    public void UseShared(Dictionary<string, string> values)
+    {
+        foreach (var d in Definitions)
+        {
+            var name = d.Section + "/" + d.Key;
+
+            if (!OfDevice.Contains(name) && values.TryGetValue(name, out var text) && int.TryParse(text, out var value))
+            {
+                _values[name] = Math.Clamp(value, 0, d.Max);
+            }
+        }
+
+        if (values.TryGetValue("controller/deadzone", out var zone) && int.TryParse(zone, out var percent))
+        {
+            Deadzone = Math.Clamp(percent, 0, 100);
+        }
+
+        foreach (var (action, _) in Actions)
+        {
+            foreach (var (section, map) in new[] { ("keyboard", _keys), ("controller", _pad) })
+            {
+                if (values.TryGetValue(section + "/" + action, out var both) && both.Split('|') is { Length: 2 } parts && parts.Any(p => p != ""))
+                {
+                    map[action] = parts;
+                }
+            }
+        }
+
+        Save();
+    }
+
     public void Save()
     {
         var config = new ConfigFile();
@@ -567,6 +629,8 @@ public sealed class GameSettings
         {
             GD.PushWarning("Could not save the settings.");
         }
+
+        Saved?.Invoke();
     }
 
     public void Load()

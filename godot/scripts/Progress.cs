@@ -80,6 +80,9 @@ public sealed class Progress
         Saved?.Invoke();
     }
 
+    /// <summary>Says that something was saved that isn't a value.</summary>
+    public void Announce() => Saved?.Invoke();
+
     /// <summary>Writes a file so that a crash halfway never leaves a broken one.</summary>
     public void WriteFile(string name, string text)
     {
@@ -139,7 +142,7 @@ public sealed class Progress
 
     // --- Looking at and deleting save files ----------------------------------
 
-    public static bool IsEmpty(int slot) => !Directory.Exists(FolderOf(slot)) || Directory.GetFiles(FolderOf(slot), "*.sav").Length == 0;
+    public static bool IsEmpty(int slot) => !Directory.Exists(FolderOf(slot)) || Directory.GetFiles(FolderOf(slot), "*.sav").All(f => CloudSaves.IsMinor(Path.GetFileName(f)));
 
     /// <summary>What to show for a file where one is chosen.</summary>
     public static string Describe(int slot)
