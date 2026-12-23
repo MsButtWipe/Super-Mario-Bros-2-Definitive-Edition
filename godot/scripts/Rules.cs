@@ -81,11 +81,22 @@ public sealed class Rules
 
         game.Hook("EndOfLevel", () =>
         {
-            if (_perfect && game.On("difficulty/exit_lives"))
+            game.Reach("level");
+
+            if (!_perfect || party.Active)
+            {
+                return;
+            }
+
+            game.Reach("perfect");
+
+            if (game.On("difficulty/exit_lives"))
             {
                 game.OneUp();
             }
         });
+
+        game.Hook("WarpZone", () => game.Reach("warp"));
 
         // Continuing from the first level is a new game.
         game.Hook("GameOver", () =>
@@ -135,7 +146,7 @@ public sealed class Rules
 
         if (TimeLeft is { } before)
         {
-            _frames++;
+            _frames += _game.Modifiers.Clock;
 
             if (TimeLeft < before && before <= HurryTime && before % 10 == 0)
             {

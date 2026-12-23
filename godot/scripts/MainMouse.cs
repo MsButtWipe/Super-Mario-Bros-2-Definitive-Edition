@@ -125,7 +125,7 @@ public partial class Main
         var (left, right) = (_mouseLeft || _mouseLeftTap, _mouseRight || _mouseRightTap);
         var (jump, run) = _settings["mouse/play_buttons"] == 0 ? (left, right) : (right, left);
         var held = (jump ? 0x80 : 0) | (run ? 0x40 : 0);
-        var player = new Vector2(_renderer.NesLeft + playerX + 8, _origin.Y + playerY + 16);
+        var player = _origin + SeenAt(new Vector2(_renderer.NesLeft + playerX + 8, playerY + 16));
         var away = GetLocalMousePosition() - player;
 
         // Once walking, go all the way instead of stopping and starting.

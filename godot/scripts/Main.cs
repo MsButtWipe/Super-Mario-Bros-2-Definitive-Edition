@@ -117,6 +117,8 @@ public partial class Main : Node2D
 
     private DevTools _dev;
     private readonly Touch _touch = new();
+    private readonly LevelLook _look = new();
+    private Achievements _achievements;
 
     private static Color[] BuildPalette()
     {
@@ -165,6 +167,9 @@ public partial class Main : Node2D
             BlockHeldButtons();
         };
         AddChild(_touch);
+        _look.Initialize(this);
+        AddChild(_look);
+        MoveChild(_look, 0); // under the menu and the numbers
 
         _originalRom = FindRom();
 
@@ -196,6 +201,18 @@ public partial class Main : Node2D
         ChallengeSource.EggBest = YoshiHunt.BestFrames;
         Extras.AdvanceRom = AdvanceRom.Open(_styles.Rom(Styles.Advance));
 
+        _achievements = new Achievements(_progress);
+        _achievements.Unlocked += _menu.ShowAchievements;
+        var changed = Modifiers.Unlocked(_progress);
+        _progress.Changed += () => changed = Modifiers.Unlocked(_progress);
+        _progress.Saved += () =>
+        {
+            if (!changed && Modifiers.Unlocked(_progress))
+            {
+                changed = true;
+                _menu.ShowNotice("YOU FINISHED EVERY LEVEL!", "MODIFIERS ARE NOW IN THE PAUSE MENU.");
+            }
+        };
         _online = new Online(_settings) { Loopback = _dev.Loopback };
         _online.Problem += _menu.ShowOnlineProblem;
         _online.Changed += _menu.RefreshOnline;
@@ -485,11 +502,24 @@ public partial class Main : Node2D
         var game = new Game(console, new WideRenderer(console, NesPalette), wide, party, new TurnWatch(console, code), run, comfort, extras);
         _ = new OnlinePlayers(console, code, party, _online, run);
         run.LevelBegun += OnLevelBegun;
+        extras.Reached += OnReached;
         game.Party.Won += player => _menu.ShowMessage($"PLAYER {player + 1} WINS");
         game.Watch.LostLife += last => OnLifeLost(game, last);
         game.Watch.Continued += OnContinue;
         CanPlayTogether = code.Complete;
         return game;
+    }
+
+    private void OnReached(string what)
+    {
+        if (what != "level")
+        {
+            _achievements.Give(what);
+        }
+        else if (_mode is PlayMode.Coop or PlayMode.Versus || _online.Others.Any())
+        {
+            _achievements.Give("together");
+        }
     }
 
     private void Use(Game game)
@@ -509,6 +539,7 @@ public partial class Main : Node2D
 
     public Online Online => _online;
     public Progress Progress => _progress;
+    public Achievements Achievements => _achievements;
     public Accounts Accounts => _accounts;
     public Updater Updates => _updates;
     public LevelRun Run => _run;
@@ -946,16 +977,16 @@ public partial class Main : Node2D
 
         // The title screen keeps running behind its menu; levels are paused.
         var paused = _menu.IsOpen && _screen != GameScreen.Title;
-        var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]];
+        var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed : 1);
 
         if (_dev.Turbo)
         {
-            _accumulator = NesFrameTime * speed;
+            _accumulator = Math.Max(0, _accumulator % NesFrameTime) + (NesFrameTime * speed);
         }
         else
         {
             // After a hitch, carry on instead of rushing to catch up.
-            _accumulator = Math.Min(_accumulator + (delta * speed), NesFrameTime * 4 * speed);
+            _accumulator = Math.Min(_accumulator + (delta * speed), NesFrameTime * 4 * Math.Max(1, speed));
         }
 
         if (paused)
@@ -1011,6 +1042,7 @@ public partial class Main : Node2D
 
         BlackFrames += Loading ? 1 : 0;
         _renderer.Render(width, _screen);
+        _look.Show(_origin, new Vector2(width, 240));
         QueueRedraw();
         UpdateCursor(delta);
         _dev.Tick(this);
@@ -1038,7 +1070,8 @@ public partial class Main : Node2D
         }
     }
 
-    private void RunFrame(int speed)
+    /// <summary>One frame of the game, with this many of them in the time of one. With 0 it makes no sound.</summary>
+    private void RunFrame(double speed)
     {
         ApplyButtons();
 
@@ -1187,6 +1220,13 @@ public partial class Main : Node2D
             var edge = new Rect2(shift < 0 ? size.X - 1 : 0, 0, 1, size.Y);
             DrawTextureRectRegion(_renderer.Texture, new Rect2(_origin + new Vector2(shift < 0 ? size.X + shift : 0, 0), new Vector2(Math.Abs(shift), size.Y)), edge);
         }
+    }
+
+    /// <summary>Where something in the level is seen, from the corner of the picture. A flipped level turns it around.</summary>
+    public Vector2 SeenAt(Vector2 place)
+    {
+        var modifiers = _extras.Modifiers;
+        return new Vector2(modifiers.Mirrored ? _menu.ViewSize.X - place.X : place.X, modifiers.UpsideDown ? 240 - place.Y : place.Y);
     }
 
     // Smooth keeps every pixel sharp and only softens the edges between them,
@@ -1702,7 +1742,9 @@ public partial class Main : Node2D
         volume[4] = ram.Read(Sample) != 0 && !drums ? effects : music;
     }
 
-    private void PushAudio(float[] samples, int speed)
+    private double _soundAt;
+
+    private void PushAudio(float[] samples, double speed)
     {
         _dev.Record(samples);
 
@@ -1726,21 +1768,25 @@ public partial class Main : Node2D
         }
 
         // Fast forward squeezes several samples into one.
-        for (var i = 0; i + speed <= samples.Length && free > 0; i += speed, free--)
+        for (; _soundAt < samples.Length && free > 0; _soundAt += speed, free--)
         {
             var sum = 0f;
             var side = 0f;
+            var first = (int)_soundAt;
+            var last = Math.Clamp((int)(_soundAt + speed), first + 1, samples.Length);
 
-            for (var j = 0; j < speed; j++)
+            for (var j = first; j < last; j++)
             {
-                sum += samples[i + j];
-                side += _sound.Side[i + j];
+                sum += samples[j];
+                side += _sound.Side[j];
             }
 
-            _lastSample = sum / speed;
-            side /= speed;
+            _lastSample = sum / (last - first);
+            side /= last - first;
             _playback.PushFrame(new Vector2(_lastSample + side, _lastSample - side));
         }
+
+        _soundAt = Math.Max(0, _soundAt - samples.Length);
 
         // Nudge the playback speed (inaudibly) so the cushion keeps its size.
         var fill = (float)(_audioCapacity - free - target) / target;

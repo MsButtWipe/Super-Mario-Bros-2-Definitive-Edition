@@ -53,6 +53,7 @@ public sealed class Extras
         _ = new Bets(this);
         _ = new MoreHearts(this);
         hunt.Attach(this);
+        Modifiers = new Modifiers(this, party, settings, progress);
         Rules = new Rules(this, party);
 
         if (code.Complete)
@@ -83,6 +84,19 @@ public sealed class Extras
     public Robirdo Robirdo { get; }
     public YoshiHunt Hunt { get; }
     public Rules Rules { get; }
+    public Modifiers Modifiers { get; }
+
+    /// <summary>Something happened that may be an achievement.</summary>
+    public event Action<string> Reached;
+
+    /// <summary>Nothing counts with changed rules.</summary>
+    public void Reach(string what)
+    {
+        if (!Modifiers.AnyOn)
+        {
+            Reached?.Invoke(what);
+        }
+    }
 
     /// <summary>The number of coins bet in Bonus Chance while it is being chosen.</summary>
     public (int Bet, int Coins)? Betting { get; set; }
@@ -144,6 +158,7 @@ public sealed class Extras
     {
         Frame++;
         Rules.Tick(shown);
+        Modifiers.Tick(shown);
 
         if (!playing)
         {

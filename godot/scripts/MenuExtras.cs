@@ -23,14 +23,9 @@ public partial class MenuOverlay
 
         var corner = new Vector2(_main.NesLeft - Position.X, 0);
 
-        foreach (var picture in _main.Notes.OfType<Picture>())
-        {
-            DrawPicture(picture, corner);
-        }
-
         foreach (var points in _main.Notes.OfType<Points>())
         {
-            DrawText(points.Text, corner + new Vector2(points.X + 8 - (_font.TextWidth(points.Text) / 2), points.Y - 8), Colors.White);
+            DrawText(points.Text, SeenAt(corner + new Vector2(points.X + 8, points.Y - 4)) - new Vector2(_font.TextWidth(points.Text) / 2, 4), Colors.White);
         }
 
         if (extras.Betting is var (bet, coins))
@@ -40,15 +35,11 @@ public partial class MenuOverlay
         }
     }
 
-    private void DrawPicture(Picture picture, Vector2 corner)
+    /// <summary>Where something in the level is seen when a modifier turns it around.</summary>
+    private Vector2 SeenAt(Vector2 place)
     {
-        var texture = PixelArt.Get(picture.Name, _settings.VisualStyle);
-        var size = texture.GetSize();
-        var color = picture.Flash && Engine.GetFramesDrawn() / 3 % 2 == 0 ? new Color(1, 0.4f, 0.4f) : Colors.White;
-
-        // A size below zero turns the picture around.
-        var place = new Rect2(corner + new Vector2(picture.X, picture.Y), new Vector2(picture.Flip ? -size.X : size.X, picture.Down ? -size.Y : size.Y));
-        DrawTextureRect(texture, place, false, color);
+        var across = new Vector2(Position.X, 0);
+        return _main.SeenAt(place + across) - across;
     }
 
     private void DrawCounters(Extras extras, Rect2 view, float y)

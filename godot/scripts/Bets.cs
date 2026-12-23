@@ -24,7 +24,15 @@ public sealed class Bets
         }
 
         game.Hook("BetStart", Ask);
-        game.Hook("BetWon", () => game.Cpu.Y = (byte)Math.Min(game.Cpu.Y * _bet, 99));
+        game.Hook("BetWon", () =>
+        {
+            if (game.Cpu.Y > 0)
+            {
+                game.Reach("slots");
+            }
+
+            game.Cpu.Y = (byte)Math.Min(game.Cpu.Y * _bet, 99);
+        });
         game.Hook("BetShown", ShowLives);
     }
 

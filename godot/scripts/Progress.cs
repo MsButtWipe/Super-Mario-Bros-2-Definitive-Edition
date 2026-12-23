@@ -18,7 +18,7 @@ public sealed class Progress
     public const string Recordings = "marathon_recordings";
     private const string Root = "user://saves";
 
-    private static readonly string[] Kinds = { "story", "challenge", "egg_hunt", "marathon" };
+    private static readonly string[] Kinds = { "story", "challenge", "egg_hunt", "marathon", "achievements" };
 
     private readonly Dictionary<string, Dictionary<string, int>> _files = new();
 

@@ -15,7 +15,7 @@ public partial class MenuOverlay : Node2D
 {
     public enum Page
     {
-        Title, Pause, Character, Settings, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
+        Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
         Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Updates,
     }
@@ -131,8 +131,20 @@ public partial class MenuOverlay : Node2D
     public event Action RestartLevel;
     public event Action ResetGame;
 
-    private bool BindingTab => _page == Page.Settings && TabNames[_tab] is "KEYBOARD" or "CONTROLLER";
-    private bool ControllerTab => TabNames[_tab] == "CONTROLLER";
+    /// <summary>These pages are long lists with more of them to the left and right.</summary>
+    private bool InTabs => _page is Page.Settings or Page.Modifiers or Page.Achievements;
+
+    private string[] Tabs => _page switch
+    {
+        Page.Modifiers => ModifierTabs,
+        Page.Achievements => new[] { $"ACHIEVEMENTS {_main.Achievements.Percent}%" },
+        _ => TabNames,
+    };
+
+    private static readonly string[] ModifierTabs = Modifiers.Groups.Select(g => g.Name).ToArray();
+
+    private bool BindingTab => InTabs && Tabs[_tab] is "KEYBOARD" or "CONTROLLER";
+    private bool ControllerTab => Tabs[_tab] == "CONTROLLER";
 
     public void Initialize(NesFont font, GameSettings settings, Main main)
     {
@@ -210,7 +222,7 @@ public partial class MenuOverlay : Node2D
         }
 
         var item = _selected >= 0 && _selected < _items.Count ? _items[_selected] : null;
-        var tab = _page == Page.Settings ? "/" + TabNames[_tab] : "";
+        var tab = InTabs ? "/" + Tabs[_tab] : "";
         return $"{_page}{tab}/{item?.Label ?? "-"}={item?.Value?.Invoke()}{(_rebinding ? "(rebinding)" : "")}";
     }
 
@@ -307,6 +319,16 @@ public partial class MenuOverlay : Node2D
                     _items.Add(Item("CHARACTER", () => GoTo(Page.Character)));
                 }
 
+                if (_inLevel && _main.Extras.Modifiers.Usable)
+                {
+                    _items.Add(new MenuItem
+                    {
+                        Label = "MODIFIERS",
+                        Value = () => Modifiers.CountOn(_settings) is > 0 and var on ? $"{on} ON" : "",
+                        Activate = () => GoTo(Page.Modifiers),
+                    });
+                }
+
                 _items.Add(Item("QUIT TO MENU", LeaveRun));
                 break;
 
@@ -320,6 +342,7 @@ public partial class MenuOverlay : Node2D
                 _items = new List<MenuItem>
                 {
                     Item("STORY", () => ShowStory?.Invoke()),
+                    Item("ACHIEVEMENTS", () => GoTo(Page.Achievements)),
                     Item("CREDITS", () => GoTo(Page.Credits)),
                     Item(Account.Conflict ? "ACCOUNT !" : "ACCOUNT", OpenAccount),
                     Item(Mark("UPDATES"), OpenUpdates),
@@ -404,9 +427,10 @@ public partial class MenuOverlay : Node2D
                 _selected = from == Page.RunType ? _runLevel ?? 0 : 0;
                 break;
 
-            case Page.Settings:
+            case Page.Settings or Page.Modifiers or Page.Achievements:
+                _tab = from == page ? _tab : page == Page.Settings ? _settingsTab : 0;
                 BuildTab();
-                _selected = -1;
+                _selected = page == Page.Achievements ? 0 : -1;
                 break;
 
             default:
@@ -419,6 +443,8 @@ public partial class MenuOverlay : Node2D
         {
             Page.Settings => "SETTINGS",
             Page.Character => "CHARACTER",
+            Page.Modifiers => "MODIFIERS",
+            Page.Achievements => "ACHIEVEMENTS",
             Page.Extras => "EXTRAS",
             Page.Multiplayer => "MULTIPLAYER",
             Page.Host => "HOST GAME",
@@ -457,6 +483,7 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Credits:
+            case Page.Achievements:
             case Page.Account:
             case Page.Updates:
                 GoTo(Page.Extras);
@@ -666,9 +693,12 @@ public partial class MenuOverlay : Node2D
         }
     }
 
+    private int _settingsTab;
+
     private void SwitchTab(int direction)
     {
-        _tab = Wrap(_tab + direction, TabNames.Length);
+        _tab = Wrap(_tab + direction, Tabs.Length);
+        _settingsTab = _page == Page.Settings ? _tab : _settingsTab;
         _selected = -1;
         _scroll = 0;
         BuildTab();
@@ -677,13 +707,23 @@ public partial class MenuOverlay : Node2D
     private void BuildTab()
     {
         _confirmReset = false;
-        _items = TabItems();
+        _items = _page switch
+        {
+            Page.Modifiers => ModifierItems(),
+            Page.Achievements => AchievementItems(),
+            _ => TabItems(),
+        };
+
+        if (_page != Page.Settings)
+        {
+            return;
+        }
 
         if (Touch.Phone)
         {
             // These are about windows and folders.
             _items.RemoveAll(i => i.Label is "MODE" or "AUDIO WHEN NOT FOCUSED" or "PAUSE UNFOCUSED" or "OPEN DATA FOLDER"
-                || (i.Label == "OPEN FOLDER" && TabNames[_tab] == "RESOURCE PACKS"));
+                || (i.Label == "OPEN FOLDER" && Tabs[_tab] == "RESOURCE PACKS"));
         }
 
         if (OS.GetName() != "Android")
@@ -700,7 +740,7 @@ public partial class MenuOverlay : Node2D
 
     private List<MenuItem> TabItems()
     {
-        return TabNames[_tab] switch
+        return Tabs[_tab] switch
         {
             "VIDEO" => new List<MenuItem>
             {
@@ -1180,7 +1220,7 @@ public partial class MenuOverlay : Node2D
             return _page == Page.Title ? "accept" : "back";
         }
 
-        if (_page == Page.Settings && button.ButtonIndex is JoyButton.LeftShoulder or JoyButton.RightShoulder)
+        if (InTabs && button.ButtonIndex is JoyButton.LeftShoulder or JoyButton.RightShoulder)
         {
             Blip();
             SwitchTab(button.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1);
@@ -1265,7 +1305,7 @@ public partial class MenuOverlay : Node2D
         }
 
         // The tab header counts as the row above the first one.
-        var header = _page == Page.Settings ? 1 : 0;
+        var header = InTabs ? 1 : 0;
         var next = _selected + header + direction;
         var count = _items.Count + header;
         _selected = (GoesAround ? Wrap(next, count) : Math.Clamp(next, 0, count - 1)) - header;
@@ -1294,7 +1334,7 @@ public partial class MenuOverlay : Node2D
 
     private void ScrollToSelection()
     {
-        if (_page == Page.Settings)
+        if (InTabs)
         {
             var row = Math.Max(0, _selected);
             _scroll = Math.Clamp(_scroll, Math.Max(0, row - VisibleRows + 1), row);
@@ -1303,7 +1343,7 @@ public partial class MenuOverlay : Node2D
 
     private void Adjust(int direction)
     {
-        if (_page == Page.Settings && _selected < 0)
+        if (InTabs && _selected < 0)
         {
             Blip();
             SwitchTab(direction);
@@ -1349,7 +1389,7 @@ public partial class MenuOverlay : Node2D
         {
             Back();
         }
-        else if (_page == Page.Settings && _selected < 0)
+        else if (InTabs && _selected < 0)
         {
             SwitchTab(1);
         }
@@ -1433,7 +1473,7 @@ public partial class MenuOverlay : Node2D
         switch (mouse)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
-                when _page == Page.Settings && Panel.HasPoint(point) && !OnSlider(point):
+                when InTabs && Panel.HasPoint(point) && !OnSlider(point):
                 (_fingerFrom, _fingerMoved, _fingerAcross) = (point, false, false);
                 return true;
 
@@ -1487,7 +1527,7 @@ public partial class MenuOverlay : Node2D
             return;
         }
 
-        if (_page == Page.Settings && point.Y < RowsY - 6 && Panel.HasPoint(point))
+        if (InTabs && point.Y < RowsY - 6 && Panel.HasPoint(point))
         {
             // Click either side of the header to change tabs.
             Blip();
@@ -1573,7 +1613,7 @@ public partial class MenuOverlay : Node2D
             return BigButton(index);
         }
 
-        if (_page != Page.Settings)
+        if (!InTabs)
         {
             return new Rect2(128 - (ListWidth / 2), ListY + (index * ListSpacing) - 3, ListWidth, ListSpacing);
         }
@@ -1594,6 +1634,7 @@ public partial class MenuOverlay : Node2D
         }
 
         _messageTime -= delta;
+        _noticeTime -= delta;
         _fitTime = _fitRow == (_page, _selected) ? _fitTime + delta : 0;
         _fitRow = (_page, _selected);
 
@@ -1703,6 +1744,8 @@ public partial class MenuOverlay : Node2D
             DrawCentered(caption.Text, caption.Y, caption.Color);
         }
 
+        DrawNotice(view);
+
         if (_messageTime > 0)
         {
             var width = _font.TextWidth(_message);
@@ -1720,7 +1763,7 @@ public partial class MenuOverlay : Node2D
         foreach (var mark in _main.Marks)
         {
             var color = Main.PlayerColor(mark.Player);
-            var at = corner + new Vector2(mark.X, mark.Y);
+            var at = SeenAt(corner + new Vector2(mark.X + 8, mark.Y + 16)) - new Vector2(8, 16);
 
             if (mark.Kind != MarkKind.Name)
             {
@@ -1868,7 +1911,7 @@ public partial class MenuOverlay : Node2D
                 DrawOnline();
                 break;
 
-            case Page.Settings:
+            case Page.Settings or Page.Modifiers or Page.Achievements:
                 DrawSettings();
                 break;
 
@@ -1971,9 +2014,14 @@ public partial class MenuOverlay : Node2D
         DrawPanel(Panel);
 
         var header = _selected < 0 ? SelectedColor : TextColor;
-        DrawCentered(TabNames[_tab], HeaderY, header);
-        DrawText("<", new Vector2(LabelX, HeaderY), header);
-        DrawText(">", new Vector2(ValueRight - 8, HeaderY), header);
+        DrawCentered(Tabs[_tab], HeaderY, header);
+
+        if (Tabs.Length > 1)
+        {
+            DrawText("<", new Vector2(LabelX, HeaderY), header);
+            DrawText(">", new Vector2(ValueRight - 8, HeaderY), header);
+        }
+
         DrawRect(new Rect2(LabelX, HeaderY + 12, ValueRight - LabelX, 1), DimColor);
 
         for (var i = _scroll; i < _items.Count && i < _scroll + VisibleRows; i++)
@@ -1993,7 +2041,7 @@ public partial class MenuOverlay : Node2D
 
         var help = _rebinding
             ? (ControllerTab ? "PRESS A BUTTON - ESC EMPTIES" : "PRESS A KEY - ESC EMPTIES")
-            : _selected < 0 ? "LEFT OR RIGHT CHANGES TAB" : _sure >= 0 ? "WARNING! THIS DELETES DATA!" : _items[_selected].Help;
+            : _selected < 0 ? _page == Page.Modifiers ? "ACHIEVEMENTS HAVE TO WAIT" : Tabs.Length > 1 ? "LEFT OR RIGHT CHANGES TAB" : "" : _sure >= 0 ? "WARNING! THIS DELETES DATA!" : _items[_selected].Help;
         DrawCentered(help, 206, DimColor);
     }
 

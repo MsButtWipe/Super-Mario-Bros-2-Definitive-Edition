@@ -19,7 +19,7 @@ public sealed class GameSettings
     public static readonly int[] FrameLimits = { 0, 60, 120, 144, 240 };
     public static readonly int[] FastForwardMultipliers = { 1, 2, 4 };
 
-    private static readonly (string Section, string Key, int Default, int Max)[] Definitions =
+    private static readonly (string Section, string Key, int Default, int Max)[] Definitions = new (string, string, int, int)[]
     {
         ("video", "mode", 0, 3),
         ("video", "hide_bars", 1, 1), // only on Android
@@ -115,7 +115,7 @@ public sealed class GameSettings
         ("gameplay", "shell_bounce", 0, 1),
         ("gameplay", "physics", 0, 2),
         ("difficulty", "more_hearts", 0, 1),
-    };
+    }.Concat(Modifiers.Groups.SelectMany(g => g.Modifiers).Select(m => ("modifiers", m.Key, 0, m.Choices.Length - 1))).ToArray();
 
     /// <summary>Rebindable actions, in menu order, with their label.</summary>
     public static readonly (string Action, string Label)[] Actions =

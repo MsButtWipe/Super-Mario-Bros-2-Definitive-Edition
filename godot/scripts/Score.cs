@@ -69,6 +69,12 @@ public sealed class Score
 
         Current = Math.Min(Current + points, Most);
         Total = Math.Min(Total + points, Most);
+
+        if (Total >= 100000 && _game.Kind == RunKind.Story)
+        {
+            _game.Reach("score");
+        }
+
         Say(points.ToString(), x, y);
     }
 
@@ -159,12 +165,16 @@ public sealed class Score
         if (Combo >= Worth.Length)
         {
             _game.OneUp();
+            _game.Reach("combo");
             Say("1UP", x, y);
             return;
         }
 
         Add(Worth[Combo - 1], x, y);
     }
+
+    /// <summary>Whether a type of object is an enemy or a boss.</summary>
+    public static bool IsFoe(int type) => IsEnemy(Plain(type)) || Bosses.Contains(Plain(type));
 
     // Boss rooms have a second set of numbers for the same enemies.
     private static int Plain(int type) => type >= 0x5C ? type - 0x40 : type;

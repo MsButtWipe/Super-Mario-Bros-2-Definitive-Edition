@@ -21,10 +21,10 @@ public partial class MenuOverlay
     public event Action MoveButtons;
 
     /// <summary>Whether the Touch settings are open, so that every change shows right away.</summary>
-    public bool ShowsTouch => IsOpen && _page == Page.Settings && TabNames[_tab] == "TOUCH";
+    public bool ShowsTouch => IsOpen && _page == Page.Settings && Tabs[_tab] == "TOUCH";
 
     /// <summary>The settings are long to go through by tapping, so they get a D-pad.</summary>
-    public bool NeedsPad => IsOpen && _page == Page.Settings;
+    public bool NeedsPad => IsOpen && InTabs;
 
     /// <summary>Whether the entries of this page are buttons that are easy to tap.</summary>
     public bool HasBigButtons => IsOpen && (ShownPage is Page.Pause or Page.Character ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
@@ -42,7 +42,7 @@ public partial class MenuOverlay
 
     /// <summary>The side with the buttons, or 0 for the normal list. On a narrow picture there is no room beside the page.</summary>
     private int ButtonsAt => Touch.Wanted && ButtonsWidth >= LeastWidth
-        && ShownPage is not (Page.Pause or Page.Character or Page.Settings or Page.Levels or Page.Text or Page.Credits) ? _settings["touch/menu_side"] : 0;
+        && ShownPage is not (Page.Pause or Page.Character or Page.Settings or Page.Modifiers or Page.Achievements or Page.Levels or Page.Text or Page.Credits) ? _settings["touch/menu_side"] : 0;
 
     /// <summary>How far the rest of the page moves aside for the buttons.</summary>
     public float PageShift
