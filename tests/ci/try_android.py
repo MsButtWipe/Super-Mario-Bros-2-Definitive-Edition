@@ -82,6 +82,12 @@ def running():
     return adb("shell", "pidof", GAME)
 
 
+def loaded():
+    """Whether the game that runs now has loaded a ROM, and not one that was closed."""
+    pid = running()
+    return bool(pid) and "Loading ROM" in adb("logcat", "-d", f"--pid={pid}")
+
+
 def start():
     adb("shell", "am", "start", "-n", f"{GAME}/com.godot.game.GodotAppLauncher")
 
@@ -136,8 +142,11 @@ if running() != first:
     failed.append("kept running")
 
 adb("shell", "am", "force-stop", GAME)
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+time.sleep(5)
 start()
-wait("remembers_the_rom", stripes)
+# For a moment, Android can still show the picture of the closed game.
+wait("remembers_the_rom", lambda: running() != first and loaded() and stripes(), 150)
 print(adb("shell", "top", "-b", "-n", "1", "-m", "4"))
 log = adb("logcat", "-d")
 (OUT / "logcat.txt").write_text(log, encoding="utf-8")
