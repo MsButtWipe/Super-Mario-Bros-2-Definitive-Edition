@@ -30,6 +30,15 @@ namespace Nescafe
         /// <summary>What drew it, as in <see cref="CpuMemory.SpriteTag"/>, and which part of it this is.</summary>
         public ushort Tag;
         public byte Part;
+
+        /// <summary>Its own picture instead of tiles, 32x32 colors by number, and which one it is. The first rows can be cut off.</summary>
+        public byte[] Art;
+        public byte Move;
+        public int Cut;
+
+        public const int ArtSize = 32;
+        public readonly int Width => Art != null ? ArtSize : 8;
+        public readonly int Height => Art != null ? ArtSize - Cut : 16;
     }
 
     /// <summary>

@@ -816,6 +816,9 @@ public sealed class OnlinePlayers
     private readonly LevelRun _run;
     private bool _drawing;
 
+    /// <summary>Which picture of the added moves shows the player now, or 0.</summary>
+    public Func<int> Look { get; set; }
+
     public OnlinePlayers(Nescafe.Console console, Smb2Code code, Party party, Online online, LevelRun run)
     {
         _console = console;
@@ -901,6 +904,12 @@ public sealed class OnlinePlayers
             }
         }
 
+        // One of the pictures of the added moves goes as a single sprite with its number in unused bits.
+        if (sprites.Count > 0 && Look?.Invoke() is { } look and not 0)
+        {
+            sprites = new List<byte> { 0, 0, 0, (byte)((_ram.Read(SpritePage + 34) & 0xE3) | (look << 2)) };
+        }
+
         _online.Own = _run.Own = new Appearance
         {
             Place = Place,
@@ -945,6 +954,18 @@ public sealed class OnlinePlayers
             var top = y + (sbyte)look.Sprites[i + 1];
             var tile = look.Sprites[i + 2];
             var flags = look.Sprites[i + 3];
+
+            if ((flags & 0x1C) != 0)
+            {
+                if (y is > -32 and < 240)
+                {
+                    var sprite = MoveArt.Sprite((flags >> 2) & 7, look.Graphics, x, y, flags, (flags & 3) == 0 ? look.Colors : null);
+                    sprite.Faint = faint;
+                    _ram.ExtraSprites.Add(sprite);
+                }
+
+                continue;
+            }
 
             if (top is < 0 or >= 240)
             {

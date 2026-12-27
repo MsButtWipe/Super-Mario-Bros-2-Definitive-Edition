@@ -192,6 +192,15 @@ public sealed class Party
         Hook("FirstLives", () => { if (Mode == PlayMode.Coop) _cpu.A = (byte)(LivesEach * Count); });
     }
 
+    /// <summary>Whose state is in the game's RAM.</summary>
+    public int Current => _current;
+
+    /// <summary>Called for each player who was drawn. Returns whether their sprites are replaced.</summary>
+    public Func<bool> Drawn { get; set; }
+
+    /// <summary>The left and right edge of the picture in the area.</summary>
+    public (int Left, int Right) View => _wide.View();
+
     private void Hook(string name, Action action)
     {
         _cpu.SetHook(_code.Offset(name), () =>
@@ -1183,6 +1192,12 @@ public sealed class Party
 
         _ram.SpriteBase = PlayerX(_current) - CameraX;
         _cpu.Call(_code.Address("DrawPlayer"));
+
+        if (Drawn?.Invoke() == true)
+        {
+            return;
+        }
+
         var colors = new[] { _ram.Read(Palette + 1), _ram.Read(Palette + 2), _ram.Read(Palette + 3) };
 
         for (var i = 0; i < 64; i++)

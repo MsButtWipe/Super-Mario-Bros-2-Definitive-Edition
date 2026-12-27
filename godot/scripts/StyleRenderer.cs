@@ -138,7 +138,7 @@ public sealed partial class StyleRenderer
         var area = Find(ram);
         _nesLeft = nesLeft;
         _time = ram.Read(FrameCounter);
-        _frame++;
+        _frame += HideSprites ? 0 : 1;
         Array.Clear(_content);
 
         // Subspace is the same in the colors of the night, without scenery.
@@ -464,6 +464,12 @@ public sealed partial class StyleRenderer
                 continue;
             }
 
+            if (sprite.Move != 0)
+            {
+                DrawMove(sprite);
+                continue;
+            }
+
             // Players from another computer come without a tag.
             if (sprite.Tag == 0 && sprite.Bank >= 0 && sprite.Tile < 0x40 && (sprite.Tile & 1) == 0)
             {
@@ -686,7 +692,7 @@ public sealed partial class StyleRenderer
         var facesRight = (flags & 0x40) != 0 && pose is not 7;
         var behind = (flags & 0x20) != 0;
         var top = y - (small && !ducking ? 8 : 0);
-        var colors = (flags & 3) == 0 ? _pack.PlayerColors[character] : _colors.AsSpan((Style == Styles.Advance ? 0x100 + ((flags & 3) * 0x10) : 0x80 + ((flags & 3) * 0x20)) + 1, 15);
+        var colors = ColorsOf(character, flags);
 
         if (ducking)
         {
@@ -698,6 +704,34 @@ public sealed partial class StyleRenderer
             var column = (i & 1) ^ (facesRight ? 1 : 0);
             DrawTile(tiles[i], x + (column * 8), top + ((i >> 1) * 8), facesRight, false, -1, colors, behind, false);
         }
+    }
+
+    /// <summary>Draws a player in one of the added moves.</summary>
+    private void DrawMove(in ExtraSprite sprite)
+    {
+        var character = (sprite.Tag >> 6) & 3;
+        var art = MoveArt.Pixels(Style, character, (sprite.Tag & 0x20) != 0, sprite.Move, _pack.PlayerColors[character]);
+        var colors = ColorsOf(character, sprite.Flags);
+
+        for (var y = sprite.Cut; y < MoveArt.Size; y++)
+        {
+            for (var x = 0; x < MoveArt.Size; x++)
+            {
+                var ink = art[(y * MoveArt.Size) + ((sprite.Flags & 0x40) == 0 ? MoveArt.Size - 1 - x : x)];
+
+                if (ink != 0 && !(sprite.Faint && ((x + y) & 1) != 0))
+                {
+                    Put(_nesLeft + sprite.X + x, sprite.Y + 1 + y - sprite.Cut, colors[ink - 1], (sprite.Flags & 0x20) != 0);
+                }
+            }
+        }
+    }
+
+    /// <summary>The colors of a player from the first on, which change with a star.</summary>
+    private ReadOnlySpan<int> ColorsOf(int character, byte flags)
+    {
+        return (flags & 3) == 0 ? _pack.PlayerColors[character]
+            : _colors.AsSpan((Style == Styles.Advance ? 0x100 + ((flags & 3) * 0x10) : 0x80 + ((flags & 3) * 0x20)) + 1, 15);
     }
 
     /// <summary>

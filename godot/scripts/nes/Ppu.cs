@@ -235,7 +235,13 @@ namespace Nescafe
         /// </summary>
         public int ExtraPixel(in ExtraSprite sprite, int column, int row, bool finished = false)
         {
-            if (column < 0 || column > 7 || row < 0 || row > 15 || sprite.Note != null || (sprite.Faint && ((column + row) & 1) != 0)) return -1;
+            if (column < 0 || column >= sprite.Width || row < 0 || row >= sprite.Height || sprite.Note != null || (sprite.Faint && ((column + row) & 1) != 0)) return -1;
+
+            if (sprite.Art != null)
+            {
+                int ink = sprite.Art[((row + sprite.Cut) * ExtraSprite.ArtSize) + ((sprite.Flags & 0x40) == 0 ? ExtraSprite.ArtSize - 1 - column : column)];
+                return ink == 0 ? -1 : ink > 3 ? 0x30 : sprite.Colors != null ? sprite.Colors[ink - 1] : _memory.ReadPalette((ushort)(0x10 | ((sprite.Flags & 3) * 4) | ink));
+            }
 
             if ((sprite.Flags & 0x40) == 0) column = 7 - column;
             if ((sprite.Flags & 0x80) != 0) row = 15 - row;
@@ -487,7 +493,7 @@ namespace Nescafe
 
             foreach (ExtraSprite sprite in _extra)
             {
-                if (yPos >= sprite.Y && yPos <= sprite.Y + 15 && sprite.X > -8 && sprite.X < 256) _lineExtra.Add(sprite);
+                if (yPos >= sprite.Y && yPos < sprite.Y + sprite.Height && sprite.X > -sprite.Width && sprite.X < 256) _lineExtra.Add(sprite);
             }
 
             // Sprite evaluation starts at the current OAM address and goes to the end of OAM (256 bytes)

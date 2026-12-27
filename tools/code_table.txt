@@ -169,3 +169,15 @@ SubspaceTile=DoSubspaceTileRemap
 # Music
 ?SoundFrame=DoSoundProcessing
 ?MusicFrame=ProcessMusicQueue
+
+# The portal gun: whose tile is looked up, and what was found
+?PlayerLook=sub_BANK0_924F
+?PlayerFound=loc_BANK0_92A5
+?ObjectLook=sub_BANK3_BB87
+?ObjectFound=loc_BANK3_BBDD
+
+# The moves: after gravity and the buttons, touching an enemy, beating it, and changing a tile
+?MovePlayer=PlayerTileCollision
+?EnemyTouch=EnemyCollisionBehavior_Enemy
+?KillEnemy=CheckCollisionWithPlayer_KillEnemy
+?ReplaceTile=loc_BANK0_937C

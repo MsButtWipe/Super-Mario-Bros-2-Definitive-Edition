@@ -34,6 +34,7 @@ public sealed class Modifiers
             new("gravity", "GRAVITY", "HOW FAST YOU FALL", "NORMAL", "MOON", "HEAVY"),
             new("auto_run", "NEVER STOP", "YOU KEEP RUNNING. DOWN STOPS", OnOff),
             new("ice", "SLIPPERY", "EVERY FLOOR IS MADE OF ICE", OnOff),
+            new("portal_gun", "PORTAL GUN", "TWO PORTALS, AS IN MARI0", OnOff),
             new("reversed", "REVERSED", "LEFT IS RIGHT", OnOff),
             new("walls", "FLY THROUGH WALLS", "TURN IT OFF TO USE DOORS", OnOff),
         }),

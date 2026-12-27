@@ -13,9 +13,9 @@ namespace Smb2Godot;
 public sealed class GameSettings
 {
     private static readonly string Path = DataFolder.At("settings.cfg");
-    private const int Version = 4;
+    private const int Version = 5;
 
-    public static readonly Vector2I[] Sizes = { new(256, 240), new(320, 240), new(426, 240), new(256, 240) };
+    public static readonly Vector2I[] Sizes = { new(256, 240), new(426, 240), new(256, 240) };
     public static readonly int[] FrameLimits = { 0, 60, 120, 144, 240 };
     public static readonly int[] FastForwardMultipliers = { 1, 2, 4 };
 
@@ -24,7 +24,7 @@ public sealed class GameSettings
         ("game", "lang", 0, Language.Names.Length - 1),
         ("video", "mode", 0, 3),
         ("video", "hide_bars", 1, 1), // only on Android
-        ("video", "size", 2, 3),
+        ("video", "size", 1, 2),
         ("video", "visuals", 0, 1),
         ("video", "scaling", 0, 1),
         ("video", "vsync", 1, 1),
@@ -77,6 +77,7 @@ public sealed class GameSettings
         ("touch", "side", 0, 1),
         ("touch", "swap", 0, 1),
         ("touch", "run", 0, 2),
+        ("touch", "run_button", 0, 1),
         ("touch", "jump_area", 0, 1),
         ("touch", "slide", 1, 1),
         ("touch", "diagonals", 1, 2),
@@ -128,6 +129,12 @@ public sealed class GameSettings
         ("gameplay", "vine_drop", 0, 1),
         ("gameplay", "shell_bounce", 0, 1),
         ("gameplay", "physics", 0, 2),
+        ("moveset", "air_twirl", 0, 1),
+        ("moveset", "ground_pound", 0, 1),
+        ("moveset", "wall_jump", 0, 1),
+        ("moveset", "dive", 0, 1),
+        ("moveset", "jump_buffer", 0, 1),
+        ("moveset", "coyote_time", 0, 1),
         ("difficulty", "more_hearts", 0, 1),
     }.Concat(Modifiers.Groups.SelectMany(g => g.Modifiers).Select(m => ("modifiers", m.Key, 0, m.Choices.Length - 1))).ToArray();
 
@@ -136,6 +143,8 @@ public sealed class GameSettings
     {
         ("jump", "JUMP"), ("run", "RUN"), ("action", "ACTION"),
         ("move_left", "LEFT"), ("move_right", "RIGHT"), ("move_up", "UP"), ("move_down", "DOWN"),
+        ("air_twirl", "AIR TWIRL"), ("dive", "DIVE"),
+        ("portal_blue", "BLUE PORTAL"), ("portal_orange", "ORANGE PORTAL"), ("portal_reset", "CLOSE PORTALS"),
         ("ui_accept", "ACCEPT"), ("ui_back", "BACK"), ("pause", "PAUSE"),
     };
 
@@ -143,6 +152,8 @@ public sealed class GameSettings
     {
         new[] { "Z", "" }, new[] { "X", "" }, new[] { "X", "" },
         new[] { "Left", "" }, new[] { "Right", "" }, new[] { "Up", "" }, new[] { "Down", "" },
+        new[] { "C", "" }, new[] { "D", "" },
+        new[] { "V", "" }, new[] { "B", "" }, new[] { "R", "" },
         new[] { "Z", "" }, new[] { "X", "" }, new[] { "Escape", "" },
     };
 
@@ -151,6 +162,8 @@ public sealed class GameSettings
     {
         new[] { "0", "" }, new[] { "2", "" }, new[] { "2", "" },
         new[] { "0,-1", "13" }, new[] { "0,1", "14" }, new[] { "1,-1", "11" }, new[] { "1,1", "12" },
+        new[] { "10", "" }, new[] { "9", "" },
+        new[] { "4,1", "" }, new[] { "5,1", "" }, new[] { "7", "" },
         new[] { "0", "" }, new[] { "1", "" }, new[] { "6", "" },
     };
 
@@ -193,7 +206,7 @@ public sealed class GameSettings
 
         if (Touch.Phone)
         {
-            _values["video/size"] = 3; // the whole screen
+            _values["video/size"] = 2; // the whole screen
             _values["video/scaling"] = 1;
         }
 
@@ -271,7 +284,7 @@ public sealed class GameSettings
     private static readonly (string Action, int Bit)[] PlayActions =
     {
         ("jump", 0x80), ("run", 0x40), ("action", 0x40),
-        ("move_up", 8), ("move_down", 4), ("move_left", 2), ("move_right", 1),
+        ("move_up", 8), ("move_down", 4), ("move_left", 2), ("move_right", 1), ("air_twirl", Touch.TwirlBit), ("dive", Touch.DiveBit),
     };
 
     // Fixed keys for sharing the keyboard: jump, run, up, down, left, right
@@ -298,6 +311,29 @@ public sealed class GameSettings
 
     public Key SecondJumpKey => KeySets[SecondSet][0];
 
+    /// <summary>The same for the buttons of the added moves, as <see cref="Moveset"/> knows them.</summary>
+    public int ReadMoves(string device)
+    {
+        var held = device == Keyboard ? Touch.Held : 0;
+
+        foreach (var (action, bit) in PlayActions)
+        {
+            if (bit >= Touch.TwirlBit && (device == Keyboard
+                ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(OS.FindKeycodeFromString(n)))
+                : device.StartsWith(Pad) && _pad[action].Any(n => IsPadPressed(int.Parse(device[Pad.Length..]), n))))
+            {
+                held |= bit;
+            }
+        }
+
+        return MovesOf(held);
+    }
+
+    /// <summary>The same for who plays alone, on any device.</summary>
+    public int ReadMoves() => (IsPressed("air_twirl") ? Moveset.TwirlButton : 0) | (IsPressed("dive") ? Moveset.DiveButton : 0);
+
+    private static int MovesOf(int held) => ((held & Touch.TwirlBit) != 0 ? Moveset.TwirlButton : 0) | ((held & Touch.DiveBit) != 0 ? Moveset.DiveButton : 0);
+
     /// <summary>What is held on a device. When two share the keyboard, the first gets the other set of keys as well.</summary>
     public byte ReadDevice(string device, bool shared)
     {
@@ -323,7 +359,7 @@ public sealed class GameSettings
             var down = device == Keyboard
                 ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(OS.FindKeycodeFromString(n)))
                 : device.StartsWith(Pad) && _pad[action].Any(n => IsPadPressed(int.Parse(device[Pad.Length..]), n));
-            held |= down ? bit : 0;
+            held |= down && bit < Touch.TwirlBit ? bit : 0;
         }
 
         return CleanDirections(device == Keyboard ? held | Touch.Held : held);
@@ -456,7 +492,7 @@ public sealed class GameSettings
         var smooth = this["video/visuals"] == 1 || this["visuals/scanlines"] > 0 || _fine; // these need the window's own pixels
 
         _window.ContentScaleSize = Sizes[size];
-        _window.ContentScaleAspect = size == 3 ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
+        _window.ContentScaleAspect = size == 2 ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
         _window.ContentScaleStretch = this["video/scaling"] == 0
             ? Window.ContentScaleStretchEnum.Integer
             : Window.ContentScaleStretchEnum.Fractional;
@@ -689,6 +725,11 @@ public sealed class GameSettings
             _values["audio/menu_bgm"] = 1; // it used to be off unless chosen
         }
 
+        if (version < 5)
+        {
+            _values["video/size"] = WithoutSpecial(config.GetValue("video", "size", 2).AsInt32());
+        }
+
         // Mouse play used to be a gameplay option.
         if (!config.HasSectionKey("mouse", "play") && config.HasSectionKey("gameplay", "mouse_control"))
         {
@@ -731,6 +772,9 @@ public sealed class GameSettings
         }
     }
 
+    /// <summary>There used to be a size between the first and widescreen, which widescreen now stands in for.</summary>
+    private static int WithoutSpecial(int size) => Math.Clamp(size == 0 ? 0 : Math.Max(size, 2) - 1, 0, 2);
+
     private static void LoadBinding(ConfigFile config, string section, string action, Dictionary<string, string[]> map)
     {
         var stored = config.GetValue(section, action, map[action]).AsStringArray();
@@ -755,7 +799,7 @@ public sealed class GameSettings
         static int Flag(Variant v) => v.AsBool() ? 1 : 0;
 
         Take("video/mode", "video", "mode", 3, v => v.AsInt32());
-        Take("video/size", "video", "aspect", 3, v => v.AsInt32());
+        Take("video/size", "video", "aspect", 2, v => WithoutSpecial(v.AsInt32()));
         Take("video/visuals", "video", "smooth", 1, Flag);
         Take("video/vsync", "video", "vsync", 1, Flag);
         Take("video/frame_limit", "video", "framelimit", 4, v => v.AsInt32());
@@ -766,7 +810,7 @@ public sealed class GameSettings
         Take("gameplay/fast_forward", "gameplay", "fast_forward", 2, v => v.AsInt32());
 
         // Widescreen always filled the window before, whatever the scaling option said.
-        _values["video/scaling"] = _values["video/size"] >= 2 || Flag(config.GetValue("video", "integer_scaling", true)) == 0 ? 1 : 0;
+        _values["video/scaling"] = _values["video/size"] >= 1 || Flag(config.GetValue("video", "integer_scaling", true)) == 0 ? 1 : 0;
 
         if (config.HasSectionKey("input", "deadzone"))
         {

@@ -17,7 +17,21 @@ public partial class Touch : CanvasLayer
 
     // These names are also in the settings file, for buttons that were moved.
     private const string Pad = "dpad", Jump = "A", Run = "B", Pause = "pause", Chat = "chat", Back = "back";
-    private static readonly string[] All = { Pad, Jump, Run, Pause, Chat };
+    private const string RunWalk = "run", Twirl = "spin", Diving = "dive", Blue = "blue", Orange = "orange", Aim = "aim"; // only there while their settings are on
+    private static readonly string[] All = { Pad, Jump, Run, Pause, Chat, RunWalk, Twirl, Diving, Blue, Orange, Aim };
+
+    /// <summary>What the finger on the Air Twirl button adds to what is held. No NES controller has it.</summary>
+    public const int TwirlBit = 0x100, DiveBit = 0x200;
+
+    // Small pictures made of squares: arrows for running, one that turns for twirling, and a portal
+    private static readonly Dictionary<string, string[]> Pictures = new()
+    {
+        [RunWalk] = new[] { "X...X...", ".X...X..", "..X...X.", "...X...X", "..X...X.", ".X...X..", "X...X..." },
+        [Twirl] = new[] { "..XXXX...", ".X....X..", "X......X.", "X.....XXX", "X......X.", "X........", ".X....X..", "..XXXX..." },
+        [Diving] = new[] { "XX.......", "XXX......", ".XXX.....", "..XXX..X.", "...XXX.X.", "....XXXX.", ".....XXX.", "...XXXXX.", "........." },
+        [Blue] = new[] { ".XX.", "X..X", "X..X", "X..X", "X..X", "X..X", "X..X", ".XX." },
+        [Orange] = new[] { ".XX.", "X..X", "X..X", "X..X", "X..X", "X..X", "X..X", ".XX." },
+    };
 
     // What the choices in the settings stand for
     private static readonly float[] Scales = { 0.7f, 0.85f, 1, 1.2f, 1.4f };
@@ -56,6 +70,7 @@ public partial class Touch : CanvasLayer
     private Scene _scene;
     private int _way;
     private Vector2 _stick;     // where the finger on the stick is, from its middle
+    private Vector2 _aim;       // the same for the stick that aims
     private Vector2? _floating; // where the floating stick appeared
     private bool _runs;
     private bool _controller;
@@ -77,6 +92,7 @@ public partial class Touch : CanvasLayer
     public event Action Paused;
     public event Action WentBack;
     public event Action Chatted;
+    public event Action<int, Vector2?> Shot; // a portal: which one, or where in the picture
     public event Action<bool> Chosen; // A (true) or B in a menu
 
     public override void _Ready()
@@ -146,6 +162,22 @@ public partial class Touch : CanvasLayer
     /// <summary>What is on the screen, for test pictures.</summary>
     public Image Picture() => _edges.Active ? _edges.Picture() : GetViewport().GetTexture().GetImage();
 
+    /// <summary>Whether there are portals to shoot now.</summary>
+    public bool HasPortals { get; set; }
+
+    /// <summary>Where the second stick points, from 0 to 1.</summary>
+    public Vector2 AimStick => _fingers.ContainsValue(Aim) ? (_aim / (Radius(Aim) * 0.6f)).LimitLength() : Vector2.Zero;
+
+    /// <summary>Whether a control has something to do. When the buttons are being moved, the settings decide.</summary>
+    private bool IsUsed(string control) => control switch
+    {
+        RunWalk => Option("run_button") == 1,
+        Twirl => Settings["moveset/air_twirl"] == 1,
+        Diving => Settings["moveset/dive"] == 1,
+        Blue or Orange or Aim => HasPortals || ((Editing || _scene.Preview) && Settings["modifiers/portal_gun"] == 1),
+        _ => true,
+    };
+
     private int Option(string key) => Settings["touch/" + key];
 
     /// <summary>Whether pausing needs a button on the screen.</summary>
@@ -177,7 +209,7 @@ public partial class Touch : CanvasLayer
         _pad.Modulate = new Color(1, 1, 1, Mathf.MoveToward(_pad.Modulate.A, faded ? 0 : 1, (float)delta * (faded ? 2 : 10)));
 
         // Only the running, so nothing gets thrown by itself
-        Runs = shown && scene.InLevel && (Option("run") == RunAlways || (Option("run") == RunSwitch && _runs));
+        Runs = shown && scene.InLevel && (Option("run_button") == 1 ? _runs != (Option("run") == RunAlways) : Option("run") == RunAlways || (Option("run") == RunSwitch && _runs));
         _pad.QueueRedraw();
     }
 
@@ -218,6 +250,10 @@ public partial class Touch : CanvasLayer
         Back => 16,
         Pad => 30 * ScaleOf(control),
         Jump or Run => 18 * ScaleOf(control),
+        Aim => 24 * ScaleOf(control),
+        Twirl => 14 * ScaleOf(control),
+        Blue or Orange or Diving => 12 * ScaleOf(control),
+        RunWalk => 11 * ScaleOf(control),
         _ => 9 * ScaleOf(control),
     };
 
@@ -244,6 +280,12 @@ public partial class Touch : CanvasLayer
             Pad => new Vector2(12 + (30 * size), area.Y - 14 - (30 * size)),
             Jump or Run when control == Jump != swapped => new Vector2(area.X - 8 - (18 * size), area.Y - 34 - (18 * size)),
             Jump or Run => new Vector2(area.X - 8 - (56 * size), area.Y - 14 - (18 * size)),
+            RunWalk => new Vector2(area.X - 8 - (60 * size), area.Y - 14 - (56 * size)),
+            Twirl => new Vector2(area.X - 8 - (18 * size), area.Y - 34 - (56 * size)),
+            Diving => new Vector2(area.X - 8 - (90 * size), area.Y - 14 - (12 * size)),
+            Aim => new Vector2(area.X - 10 - (24 * size), area.Y - 34 - (96 * size)),
+            Blue => new Vector2(area.X - 8 - (92 * size), area.Y - 14 - (40 * size)),
+            Orange => new Vector2(area.X - 8 - (87 * size), area.Y - 14 - (65 * size)),
             Chat => new Vector2(area.X - 7 - (35 * size), 5 + (9 * size)),
             _ => new Vector2(area.X - 7 - (9 * size), 5 + (9 * size)),
         };
@@ -284,7 +326,7 @@ public partial class Touch : CanvasLayer
         {
             if (Editing)
             {
-                return All;
+                return All.Where(IsUsed);
             }
 
             if (_scene.InMenu)
@@ -296,11 +338,11 @@ public partial class Touch : CanvasLayer
                     Chat => _scene.Chat && !_scene.Preview,
                     Pad or Jump => OnlyPad || _scene.Preview || (_scene.InSettings && Option("show") != 0 && Option("menus") == 1),
                     Pause => _scene.Preview && HasPause,
-                    _ => _scene.Preview,
+                    _ => _scene.Preview && IsUsed(c),
                 });
             }
 
-            return All.Where(c => c switch { Pause => HasPause, Chat => _scene.Chat, _ => Option("show") != 0 && !(_scene.Choosing && Option("menus") == 0) });
+            return All.Where(c => c switch { Pause => HasPause, Chat => _scene.Chat, _ => IsUsed(c) && Option("show") != 0 && !(_scene.Choosing && Option("menus") == 0) && !(c is RunWalk or Twirl or Diving or Blue or Orange or Aim && !_scene.InLevel) });
         }
     }
 
@@ -387,9 +429,13 @@ public partial class Touch : CanvasLayer
                 _controller = false;
 
                 // Two fingers can't share the D-pad.
-                if (At(touch.Position) is { } control && !(control == Pad && _fingers.ContainsValue(Pad)))
+                if (At(touch.Position) is { } control && !(control is Pad or Aim && _fingers.ContainsValue(control)))
                 {
                     Press(touch.Index, control, touch.Position);
+                }
+                else if (Visible && _scene.InLevel && HasPortals && At(touch.Position) == null)
+                {
+                    Shot?.Invoke(-1, touch.Position + _origin);
                 }
 
                 break;
@@ -402,6 +448,10 @@ public partial class Touch : CanvasLayer
                 if (held == Pad)
                 {
                     Steer(drag.Position);
+                }
+                else if (held == Aim)
+                {
+                    _aim = drag.Position - Center(Aim);
                 }
                 else if (held is Jump or Run && Option("slide") == 1)
                 {
@@ -432,13 +482,17 @@ public partial class Touch : CanvasLayer
                 Steer(point);
                 break;
 
+            case Aim: _aim = point - Center(Aim); break;
+            case RunWalk: _runs = !_runs; break;
+            case Twirl or Diving: Refresh(); break;
+            case Blue or Orange when _scene.InLevel: Shot?.Invoke(control == Blue ? 0 : 1, null); break;
             case Back: WentBack?.Invoke(); break;
             case Pause when !_scene.InMenu: Paused?.Invoke(); break;
             case Chat: Chatted?.Invoke(); break;
             case Jump or Run when _scene.InMenu: Chosen?.Invoke(control == Jump); break;
 
             case Jump or Run:
-                _runs ^= control == Run && _scene.InLevel;
+                _runs ^= control == Run && _scene.InLevel && Option("run_button") == 0;
                 Refresh();
                 break;
         }
@@ -496,7 +550,7 @@ public partial class Touch : CanvasLayer
 
     private void Refresh()
     {
-        Held = _way | (_fingers.ContainsValue(Jump) ? 0x80 : 0) | (_fingers.ContainsValue(Run) ? 0x40 : 0);
+        Held = _way | (_fingers.ContainsValue(Jump) ? 0x80 : 0) | (_fingers.ContainsValue(Run) ? 0x40 : 0) | (_fingers.ContainsValue(Twirl) ? TwirlBit : 0) | (_fingers.ContainsValue(Diving) ? DiveBit : 0);
     }
 
     // --- Moving the buttons --------------------------------------------------
@@ -594,7 +648,7 @@ public partial class Touch : CanvasLayer
                 continue;
             }
 
-            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && _runs));
+            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && Option("run_button") == 0 && _runs) || (control == RunWalk && _runs != (Option("run") == RunAlways)));
             _pad.DrawCircle(at, radius, on ? heldFill : fill);
             _pad.DrawArc(at, radius, 0, MathF.Tau, 32, line, 1);
             var size = ScaleOf(control);
@@ -613,6 +667,29 @@ public partial class Touch : CanvasLayer
 
                 case Pad:
                     _pad.DrawCircle(at + (held ? _stick.LimitLength(radius * 0.6f) : Vector2.Zero), 13 * size, held ? heldFill : mark);
+                    break;
+
+                case Aim:
+                    _pad.DrawCircle(at + (held ? _aim.LimitLength(radius * 0.6f) : Vector2.Zero), 10 * size, held ? heldFill : mark);
+                    break;
+
+                case RunWalk or Twirl or Diving or Blue or Orange:
+                    var rows = Pictures[control];
+                    var dot = 1.5f * size;
+                    var start = at - (new Vector2(rows[0].Length, rows.Length) * dot / 2);
+                    var tint = look == Solid || control is not (Blue or Orange) ? mark : new Color(PortalGun.Colours[control == Blue ? 0 : 1], Math.Max(mark.A, 0.8f));
+
+                    for (var y = 0; y < rows.Length; y++)
+                    {
+                        for (var x = 0; x < rows[y].Length; x++)
+                        {
+                            if (rows[y][x] == 'X')
+                            {
+                                _pad.DrawRect(new Rect2(start + (new Vector2(x, y) * dot), Vector2.One * dot), tint);
+                            }
+                        }
+                    }
+
                     break;
 
                 case Pause:

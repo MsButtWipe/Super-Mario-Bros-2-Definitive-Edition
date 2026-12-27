@@ -95,6 +95,7 @@ public partial class Main : Node2D
     private PlayMode _mode = PlayMode.Alone;
     private string[] _devices = Array.Empty<string>();
     private readonly byte[] _taps = new byte[Party.MaxPlayers];
+    private readonly int[] _moveTaps = new int[Party.MaxPlayers];
     private readonly byte[] _blockedPads = new byte[Party.MaxPlayers];
     private bool _playing;
     private MenuOverlay _menu;
@@ -163,6 +164,7 @@ public partial class Main : Node2D
         // The back button of Android is for going back, not for closing the game.
         GetTree().QuitOnGoBack = false;
         _touch.Paused += PauseByTouch;
+        _touch.Shot += ShootByTouch;
         _touch.WentBack += _menu.GoBack;
         _touch.Chosen += _menu.ChooseByTouch;
         _touch.Settings = _settings;
@@ -250,6 +252,11 @@ public partial class Main : Node2D
         {
             var parts = setting.Split('=');
             _settings[parts[0]] = int.Parse(parts[1]);
+        }
+
+        if (_dev.Settings.Count > 0)
+        {
+            _settings.Apply();
         }
 
         Language.Use(_settings["game/lang"]);
@@ -526,7 +533,7 @@ public partial class Main : Node2D
         var run = new LevelRun(console, code, _progress, party); // after Comfort: a saved story has its own lives
         var extras = new Extras(console, code, party, _settings, _progress, _hunt);
         var game = new Game(console, new WideRenderer(console, NesPalette), wide, party, new TurnWatch(console, code), run, comfort, extras);
-        _ = new OnlinePlayers(console, code, party, _online, run);
+        _ = new OnlinePlayers(console, code, party, _online, run) { Look = () => extras.Moveset.Look };
         run.LevelBegun += OnLevelBegun;
         extras.Reached += OnReached;
         game.Party.Won += player => _menu.ShowMessage($"PLAYER {player + 1} WINS");
@@ -722,7 +729,7 @@ public partial class Main : Node2D
 
             foreach (var sprite in _console.Ppu.FrameExtra)
             {
-                if (sprite.Note is Picture or Points)
+                if (sprite.Note is Picture or Points or Stamps)
                 {
                     yield return sprite.Note;
                 }
@@ -1027,6 +1034,7 @@ public partial class Main : Node2D
         }
 
 
+        _touch.HasPortals = HasPortals;
         _touch.Update(new Touch.Scene(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, !_menu.IsOpen && !_story && _screen == GameScreen.Level,
             _menu.CanGoBack, _menu.NeedsPad, _menu.ShowsTouch, _menu.CanChat, _screen == GameScreen.CharacterSelect && _mode == PlayMode.Alone), delta);
         Touch.Player = _mode switch
@@ -1039,7 +1047,7 @@ public partial class Main : Node2D
 
         // The title screen keeps running behind its menu; levels are paused.
         var paused = _menu.IsOpen && _screen != GameScreen.Title;
-        var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed : 1);
+        var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed * (_extras.Portals.Panning ? 3 : 1) : 1);
 
         if (_dev.Turbo)
         {
@@ -1081,6 +1089,7 @@ public partial class Main : Node2D
         {
             Array.Clear(_pressed);
             Array.Clear(_taps);
+            Array.Clear(_moveTaps);
             _mouseLeftTap = _mouseRightTap = false;
         }
 
@@ -1381,8 +1390,9 @@ public partial class Main : Node2D
             return;
         }
 
-        if (@event is InputEventMouse)
+        if (@event is InputEventMouse moved)
         {
+            _mousePlace = ((InputEventMouse)MakeInputLocal(moved)).Position;
             _mouseIdle = 0;
         }
 
@@ -1632,6 +1642,10 @@ public partial class Main : Node2D
         // The game over screen only listens to Select, so let Up and Down work too.
         Set(Controller.Button.Select, Input.IsKeyPressed(Key.Backspace) || (gameOver && (up || down)));
 
+        _moveTaps[0] |= _settings.ReadMoves();
+        _extras.Moveset.Buttons[0] = _moveTaps[0];
+        AimPortals();
+
         if (MousePlays && _screen == GameScreen.Level)
         {
             var mouse = ReadMouse(0, _party.OnScreen(0).X, _console.CpuMemory.Read(PlayerScreenY));
@@ -1673,6 +1687,14 @@ public partial class Main : Node2D
             {
                 var (x, y) = _party.OnScreen(i);
                 held = GameSettings.CleanDirections(held | ReadMouse(i, x, y));
+            }
+
+            _moveTaps[i] |= _menu.IsOpen ? 0 : _settings.ReadMoves(_devices[i]);
+
+            // Taking turns, everybody plays a game of their own.
+            if (_mode != PlayMode.Turns || i == _turn)
+            {
+                _extras.Moveset.Buttons[_mode == PlayMode.Turns ? 0 : i] = _moveTaps[i];
             }
 
             _taps[i] |= held; // remember taps shorter than a frame

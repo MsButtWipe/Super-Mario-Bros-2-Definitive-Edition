@@ -164,6 +164,12 @@ public sealed partial class WideRenderer
         if (Style != null && (Style.RenderScreen(width, NesLeft) || (screen == GameScreen.Level && RenderStyled(extra))))
         {
             Buffer.BlockCopy(Style.Pixels, 0, _pixels, 0, _pixels.Length);
+
+            if (screen == GameScreen.Level)
+            {
+                ShowInPortals(extra);
+            }
+
             DrawLogo(screen);
             Update();
             return;
@@ -209,6 +215,11 @@ public sealed partial class WideRenderer
         if (Shadows && screen == GameScreen.Level && _console.Ppu.FrameHasBackground)
         {
             DrawShadows(extra > 0, false);
+        }
+
+        if (screen == GameScreen.Level && _console.Ppu.FrameHasBackground)
+        {
+            ShowInPortals(extra);
         }
 
         Update();
@@ -328,6 +339,11 @@ public sealed partial class WideRenderer
 
     private void CopyLevelFrame()
     {
+        if (_noSprites)
+        {
+            return;
+        }
+
         CopyFrame();
 
         if (!_hasScenery)
@@ -550,7 +566,7 @@ public sealed partial class WideRenderer
         PrepareScenery(left, scrollY);
         DrawSides((column, row) => LevelTile(column, row, levelWidth / 16), left, scrollY);
 
-        if (ppu.FrameHasSprites)
+        if (ppu.FrameHasSprites && !_noSprites)
         {
             DrawSideSprites();
         }
@@ -583,7 +599,7 @@ public sealed partial class WideRenderer
             DrawSides((column, row) => TallLevel.Tile(ram, TallLevel.JarPage, row, column), -NesLeft, shownY);
         }
 
-        if (_console.Ppu.FrameHasSprites)
+        if (_console.Ppu.FrameHasSprites && !_noSprites)
         {
             DrawSideSprites();
         }
@@ -601,9 +617,9 @@ public sealed partial class WideRenderer
     // Drawn before the others, which can cover it: extra sprites are at the back.
     private void DrawExtraSprite(in ExtraSprite sprite)
     {
-        for (var y = 0; y < 16 && sprite.Y + 1 + y < 240; y++)
+        for (var y = 0; y < sprite.Height && sprite.Y + 1 + y < 240; y++)
         {
-            for (var x = 0; x < 8; x++)
+            for (var x = 0; x < sprite.Width; x++)
             {
                 var across = NesLeft + sprite.X + x;
                 var line = sprite.Y + 1 + y + sprite.Lift + _down;
@@ -685,6 +701,12 @@ public sealed partial class WideRenderer
     /// <summary>Draws the background beside the NES screen from the tiles of the area.</summary>
     private void DrawSides(Func<int, int, byte> tileAt, int left, int top, bool tall = false)
     {
+        if (_noSprites)
+        {
+            DrawMap(tileAt, left, 0, _width, top, tall);
+            return;
+        }
+
         DrawMap(tileAt, left, 0, NesLeft, top, tall);
         DrawMap(tileAt, left, NesLeft + 256, _width, top, tall);
     }

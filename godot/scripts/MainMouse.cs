@@ -172,7 +172,10 @@ public partial class Main
 
         if (_screen == GameScreen.Level)
         {
-            PlayWithMouse(mouse);
+            if (!ShootWithMouse(mouse))
+            {
+                PlayWithMouse(mouse);
+            }
         }
         else if (mouse.Pressed && _extras.Betting != null && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {

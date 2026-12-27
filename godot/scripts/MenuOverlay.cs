@@ -60,7 +60,7 @@ public partial class MenuOverlay : Node2D
     // The same tabs, in the same order, as Super Mario Bros. Definitive Edition.
     private static readonly string[] TabNames = new[]
     {
-        "VIDEO", "AUDIO", "VISUALS", "RESOURCE PACKS", "GAMEPLAY",
+        "VIDEO", "AUDIO", "VISUALS", "RESOURCE PACKS", "GAMEPLAY", "MOVESET",
         "DIFFICULTY", "KEYBOARD", "CONTROLLER", Touch.Wanted ? "TOUCH" : "MOUSE", "DATA",
     };
 
@@ -751,7 +751,7 @@ public partial class MenuOverlay : Node2D
                 Choice("LANGUAGE", "game/lang", "WHAT MENUS ARE WRITTEN IN", Language.Names),
                 Choice("MODE", "video/mode", "HOW THE WINDOW IS SHOWN", new[] { "WINDOWED", "MAXIMIZED", "BORDERLESS", "FULLSCREEN" }, _settings.ApplyWindow),
                 Choice("HIDE PHONE BARS", "video/hide_bars", "SWIPE FROM THE EDGE FOR THEM", OnOff, _settings.ApplyWindow),
-                Choice("SIZE", "video/size", "SHAPE OF THE PICTURE", new[] { "NES", "SPECIAL", "16:9", "UNLOCKED" }),
+                Choice("SIZE", "video/size", "SHAPE OF THE PICTURE", new[] { "NES", "16:9", "UNLOCKED" }),
                 Choice("RENDERING", "video/visuals", "SHARP OR SMOOTH PIXELS", new[] { "PIXELATED", "SMOOTH" }),
                 Choice("SCALING", "video/scaling", "EVEN PIXELS OR FILL WINDOW", new[] { "INTEGER", "FRACTIONAL" }),
                 Choice("VSYNC", "video/vsync", "PREVENTS SCREEN TEARING", OnOff),
@@ -797,22 +797,31 @@ public partial class MenuOverlay : Node2D
             "RESOURCE PACKS" => PackItems(),
             "GAMEPLAY" => new List<MenuItem>
             {
-                Choice("PHYSICS STYLE", "gameplay/physics", "HOW EVERYONE RUNS AND THROWS", Styles.Names),
                 Choice("FAST FORWARD", "gameplay/fast_forward", "", new[] { "OFF", "2X", "4X" }),
                 Choice("FAST LOADING", "gameplay/fast_loading", "SKIPS BLACK SCREENS", OnOff),
                 Choice("SLOWDOWN", "gameplay/slowdown", "WITH MANY ENEMIES, AS ON NES", OnOff),
                 Choice("SHORT CARDS", "gameplay/short_cards", "LESS WAITING BEFORE LEVELS", OnOff),
                 Choice("SKIP BONUS CHANCE", "gameplay/skip_bonus", "NO SLOTS AFTER LEVELS", OnOff),
-                Choice("AUTO RUN", "gameplay/auto_run", "RUN WITHOUT HOLDING RUN", OnOff),
                 Choice("PAUSE UNFOCUSED", "gameplay/pause_unfocused", "WHEN YOU SWITCH WINDOWS", OnOff),
                 Choice("SCORE", "gameplay/score", "POINTS AND COMBOS", OnOff),
                 Choice("ACE COINS", "gameplay/ace_coins", "FIVE RED COINS IN EACH LEVEL", OnOff),
                 Choice("ROBIRDO", "gameplay/robirdo", "THE BOSS OF 3-3 IN ADVANCE", OnOff),
                 Choice("BIGGER BETS", "gameplay/multi_bet", "MORE COINS IN BONUS CHANCE", OnOff),
                 SplitChoice(),
-                Choice("DROP OFF VINES", "gameplay/vine_drop", "LET GO WITH JUMP", OnOff),
                 Choice("BOUNCING SHELLS", "gameplay/shell_bounce", "OFF WALLS", OnOff),
                 Item("RESET GAME", () => ResetGame?.Invoke(), "BACK TO THE TITLE SCREEN"),
+            },
+            "MOVESET" => new List<MenuItem>
+            {
+                Choice("AIR TWIRL", "moveset/air_twirl", "A SPINNING JUMP, SAFE ON SPIKES", OnOff),
+                Choice("GROUND POUND", "moveset/ground_pound", "DOWN IN THE AIR", OnOff),
+                Choice("WALL JUMP", "moveset/wall_jump", "SLIDE DOWN WALLS AND JUMP OFF", OnOff),
+                Choice("DIVE", "moveset/dive", "LEAP AHEAD THROUGH ENEMIES", OnOff),
+                Choice("JUMP BUFFER", "moveset/jump_buffer", "PRESS JUMP JUST BEFORE LANDING", OnOff),
+                Choice("COYOTE TIME", "moveset/coyote_time", "JUMP JUST AFTER AN EDGE", OnOff),
+                Choice("DROP OFF VINES", "gameplay/vine_drop", "LET GO WITH JUMP", OnOff),
+                Choice("AUTO RUN", "gameplay/auto_run", "RUN WITHOUT HOLDING RUN", OnOff),
+                Choice("PHYSICS STYLE", "gameplay/physics", "HOW EVERYONE RUNS AND THROWS", Styles.Names),
             },
             "DIFFICULTY" => new List<MenuItem>
             {
@@ -858,6 +867,7 @@ public partial class MenuOverlay : Node2D
                 Choice("LAYOUT", "touch/side", "WHICH HAND PRESSES A AND B", new[] { "RIGHT-HANDED", "LEFT-HANDED" }),
                 Choice("SWAP A AND B", "touch/swap", "", OnOff),
                 Choice("RUN", "touch/run", "B STILL THROWS", new[] { "HOLD", "TAP ON OR OFF", "ALWAYS" }),
+                Choice("RUN/WALK BUTTON", "touch/run_button", "ITS OWN BUTTON FOR RUNNING", OnOff),
                 Choice("JUMP BY TAPPING", "touch/jump_area", "OR HALF OF THE SCREEN", new[] { "THE BUTTON", "HALF THE SCREEN" }),
                 Choice("SLIDE A TO B", "touch/slide", "WITHOUT LIFTING YOUR THUMB", OnOff),
                 Choice("DIAGONALS", "touch/diagonals", "TWO DIRECTIONS AT ONCE", new[] { "OFF", "NORMAL", "EASY" }),

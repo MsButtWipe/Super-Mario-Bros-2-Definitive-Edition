@@ -67,6 +67,12 @@ public partial class LevelLook : Node2D
     private readonly ColorRect _over = new() { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly ShaderMaterial _look = new() { Shader = new Shader { Code = Look } };
     private Main _main;
+    private readonly System.Collections.Generic.Dictionary<string, Texture2D> _portalPictures = new();
+
+    private Texture2D PortalPicture(string name)
+    {
+        return _portalPictures.TryGetValue(name, out var found) ? found : _portalPictures[name] = GD.Load<Texture2D>("res://portal/" + name + ".png");
+    }
 
     public void Initialize(Main main)
     {
@@ -120,6 +126,27 @@ public partial class LevelLook : Node2D
             // A size below zero turns the picture around.
             var place = new Rect2(new Vector2(_main.NesLeft + picture.X, picture.Y), new Vector2(picture.Flip ? -size.X : size.X, picture.Down ? -size.Y : size.Y));
             DrawTextureRect(texture, place, false, color);
+        }
+
+        foreach (var stamps in _main.Notes.OfType<Stamps>())
+        {
+            foreach (var stamp in stamps.List)
+            {
+                var texture = PortalPicture(stamp.Name);
+                var place = stamp.Place.HasArea() ? stamp.Place : new Rect2(-(texture.GetSize() / 2).Floor(), texture.GetSize());
+                DrawSetTransform(new Vector2(_main.NesLeft, 0) + stamp.At, stamp.Angle);
+
+                if (stamp.Part is { } part)
+                {
+                    DrawTextureRectRegion(texture, place, part, stamp.Light);
+                }
+                else
+                {
+                    DrawTextureRect(texture, place, false, stamp.Light);
+                }
+            }
+
+            DrawSetTransform(Vector2.Zero);
         }
     }
 }

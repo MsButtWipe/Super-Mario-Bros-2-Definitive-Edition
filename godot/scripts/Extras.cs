@@ -56,6 +56,8 @@ public sealed class Extras
         _ = new MoreHearts(this);
         hunt.Attach(this);
         Modifiers = new Modifiers(this, party, settings, progress);
+        Portals = new PortalGun(this, party);
+        Moveset = new Moveset(this, party);
         Rules = new Rules(this, party);
         Music = new ExtraMusic(this, settings);
 
@@ -88,6 +90,8 @@ public sealed class Extras
     public YoshiHunt Hunt { get; }
     public Rules Rules { get; }
     public Modifiers Modifiers { get; }
+    public PortalGun Portals { get; }
+    public Moveset Moveset { get; }
 
     /// <summary>Something happened that may be an achievement.</summary>
     public event Action<string> Reached;
@@ -185,6 +189,8 @@ public sealed class Extras
     {
         Score.NewLevel();
         AceCoins.NewLevel();
+        Portals.NewTry();
+        Moveset.NewTry();
     }
 
     /// <summary>Where the players are, from the corner of the NES screen.</summary>
