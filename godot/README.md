@@ -95,16 +95,14 @@ There are three save files. Each has:
 
 * **Story** - saved at every character select, so it continues with the same
   level, lives, continues and characters.
-* **Challenges** - Challenge Hunt (five Ace Coins and a high score) and Yoshi Egg
-  Hunt: find the two eggs that are in Subspace in the place of the mushrooms, as
-  fast as possible. Finishing a level of it opens the next. The score goals in
-  `ChallengeSource.cs` are estimates.
+* **Yoshi Egg Hunt** - find the two eggs that are in Subspace in the place of the
+  mushrooms, as fast as possible. Finishing a level of it opens the next.
 * **Marathon** - the whole game or a single level against the clock, with and
   without warps, best times, medals and a ghost of the best single-level run. The
   gold times in `Levels.cs` are estimates.
 
-Difficulty settings do not count in Marathon and Challenges, and neither do the
-features from Super Mario Advance, except that Challenges use the chosen layout
+Difficulty settings do not count in Marathon and the Yoshi Egg Hunt, and neither do the
+features from Super Mario Advance, except that the hunt uses the chosen layout
 and Robirdo. Levels appear there once they have been reached in Story, except in
 the Yoshi Egg Hunt.
 
@@ -159,7 +157,7 @@ turn sprite flicker and slowdown on, and fast loading and short cards off.
 
 The look, the music, the sound effects and the physics can each be Classic (NES),
 All-Stars (SNES) or Advance (GBA). Voices are those of Advance and go with any of
-them. They work in every way to play, except that Marathon and Challenges always have
+them. They work in every way to play, except that Marathon and the Yoshi Egg Hunt always have
 the Classic physics.
 
 * Everything they need is part of the game, in `styles/allstars.bin` and
@@ -393,7 +391,6 @@ godot/
 │   ├── WifiGames.cs      # finds games on the same Wi-Fi
 │   ├── MenuTouch.cs       # menus with big buttons, for phones
 │   ├── Updater.cs         # looks for new versions and installs them
-│   ├── ChallengeSource.cs # where scores, Ace Coins and eggs come in
 │   ├── Comfort.cs         # gameplay and difficulty settings
 │   ├── Extras.cs          # the features from Super Mario Advance, one file each:
 │   │                      # Score, AceCoins, Robirdo, Bets, Moves, MoreHearts, YoshiHunt

@@ -221,10 +221,6 @@ public partial class Main : Node2D
         _menu.RestartLevel += RestartLevel;
         _menu.ResetGame += PowerOn;
         _hunt.Finished += FinishEggHunt;
-        ChallengeSource.Score = () => _extras.Score.Current;
-        ChallengeSource.Coins = () => _extras.AceCoins.Found;
-        ChallengeSource.EggUnlocked = YoshiHunt.Unlocked;
-        ChallengeSource.EggBest = YoshiHunt.BestFrames;
         Extras.AdvanceRom = AdvanceRom.Open(_styles.Rom(Styles.Advance));
 
         _achievements = new Achievements(_progress);
@@ -355,7 +351,7 @@ public partial class Main : Node2D
 
     private void OnLevelBegun()
     {
-        if (_extras.InChallenge)
+        if (_extras.InEggHunt)
         {
             _extras.NewTry();
         }
@@ -384,14 +380,6 @@ public partial class Main : Node2D
 
         switch (plan.Kind)
         {
-            case RunKind.ChallengeHunt:
-                var (score, coins) = (ChallengeSource.Score(), ChallengeSource.Coins());
-                result = new RunResult(plan, 0, 0, false, score, coins);
-                _progress.Set(
-                    ($"challenge/{name}.score", Math.Max(score, _progress.Get($"challenge/{name}.score"))),
-                    ($"challenge/{name}.coins", coins | _progress.Get($"challenge/{name}.coins")));
-                break;
-
             case RunKind.EggHunt:
                 result = new RunResult(plan, _eggFrames, _progress.Get("egg_hunt/" + name), false);
                 _eggFrames = 0;

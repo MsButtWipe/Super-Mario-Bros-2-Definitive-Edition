@@ -47,7 +47,7 @@ public sealed class Score
     /// <summary>Enemies beaten in a row.</summary>
     public int Combo { get; private set; }
 
-    public bool Active => _game.Kind == RunKind.ChallengeHunt || _game.On("gameplay/score");
+    public bool Active => _game.On("gameplay/score");
 
     public void NewLevel()
     {

@@ -216,7 +216,7 @@ public sealed class Progress
 
     public bool HasStory => Get("story/level", -1) >= 0;
 
-    /// <summary>Levels reached at least once can be chosen in Marathon and Challenges.</summary>
+    /// <summary>Levels reached at least once can be chosen in Marathon.</summary>
     public bool Visited(int level) => level == 0 || (Get("story/visited") >> level & 1) != 0;
 
     public void Visit(int level)

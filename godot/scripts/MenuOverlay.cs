@@ -16,7 +16,7 @@ public partial class MenuOverlay : Node2D
     public enum Page
     {
         Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Host, Code, Text,
-        Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
+        Files, Modes, StoryMode, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
 
@@ -434,7 +434,6 @@ public partial class MenuOverlay : Node2D
                 _selected = 1; // the story that was begun
                 break;
 
-            case Page.Challenges: _items = ChallengeItems(); break;
             case Page.Marathon: _items = MarathonItems(); break;
             case Page.RunType: _items = RunTypeItems(); break;
             case Page.Results: _items = ResultItems(); break;
@@ -486,11 +485,10 @@ public partial class MenuOverlay : Node2D
             Page.Updates => "UPDATES",
             Page.Files when page == Page.Place => "SOLO",
             Page.StoryMode => _local ? "CO-OP" : "STORY",
-            Page.Challenges => "CHALLENGES",
             Page.Marathon => "MARATHON",
             Page.RunType => "FULL MARATHON",
             Page.Levels when page == Page.Marathon => "SINGLE LEVEL",
-            Page.Levels => _choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "CHALLENGE HUNT",
+            Page.Levels => _choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "SINGLE LEVEL",
             Page.AccountForm => FormTitle(_formKind),
             Page.Saves => "WHAT TO SAVE",
             Page.Mods => "MODS",
@@ -535,8 +533,8 @@ public partial class MenuOverlay : Node2D
             case Page.StoryMode when _local: GoTo(Page.Local); break;
             case Page.Modes: GoTo(Page.Files); break;
             case Page.Host or Page.Code: GoTo(Page.Online); break;
-            case Page.StoryMode or Page.Challenges or Page.Marathon: GoTo(Page.Modes); break;
-            case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Challenges); break;
+            case Page.StoryMode or Page.Marathon: GoTo(Page.Modes); break;
+            case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Modes); break;
             case Page.RunType: GoTo(_runLevel == null ? Page.Marathon : Page.Levels); break;
             case Page.Results: LeaveRun(); break;
             case Page.AccountForm: _form.Clear(); GoTo(Page.Account); break;
@@ -1669,7 +1667,7 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
     private int ListSpacing => _page is Page.Join or Page.Players && _items.Count > 8 ? 11 : _page is Page.Players or Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
     private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
@@ -2064,11 +2062,6 @@ public partial class MenuOverlay : Node2D
                 DrawList();
                 break;
 
-            case Page.Challenges:
-                DrawCentered("CHALLENGES", 56, SelectedColor);
-                DrawList();
-                break;
-
             case Page.Marathon: DrawMarathon(); break;
             case Page.RunType: DrawRunType(); break;
             case Page.Levels: DrawLevels(); break;
@@ -2148,7 +2141,7 @@ public partial class MenuOverlay : Node2D
             }
         }
 
-        if (_page is Page.Place or Page.Connect or Page.Local or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
+        if (_page is Page.Place or Page.Connect or Page.Local or Page.Modes or Page.StoryMode or Page.RunType && _selected >= 0 && _selected < _items.Count)
         {
             var lines = Wrapped(HelpOf(_items[_selected]), Language.Now == 0 ? 30 : 23); // inside the title's frame
 

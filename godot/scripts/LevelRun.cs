@@ -3,7 +3,7 @@ using System;
 
 namespace Smb2Godot;
 
-public enum RunKind { Story, FullMarathon, LevelMarathon, ChallengeHunt, EggHunt }
+public enum RunKind { Story, FullMarathon, LevelMarathon, EggHunt }
 
 /// <summary>What the player chose to play in the menu.</summary>
 public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, bool Continue = false, SharedGame Along = null)
@@ -16,7 +16,7 @@ public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, boo
 }
 
 /// <summary>
-/// The game's side of the story's save file, Marathon and Challenges: starts
+/// The game's side of the story's save file, Marathon and the Yoshi Egg hunt: starts
 /// the game at a level, keeps the time and notices when a level is finished.
 /// </summary>
 public sealed class LevelRun

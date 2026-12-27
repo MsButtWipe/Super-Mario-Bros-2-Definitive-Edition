@@ -105,6 +105,16 @@ public sealed class Extras
         }
     }
 
+    /// <summary>The Ace Coins ever found in this level, for the achievements.</summary>
+    public void KeepCoins(int found)
+    {
+        if (_own && _party.KeepsStory && !Modifiers.AnyOn)
+        {
+            var name = $"challenge/{Levels.Name(Level)}.coins";
+            _progress.Set(name, _progress.Get(name) | found);
+        }
+    }
+
     /// <summary>The number of coins bet in Bonus Chance while it is being chosen.</summary>
     public (int Bet, int Coins)? Betting { get; set; }
 
@@ -124,14 +134,14 @@ public sealed class Extras
     public int CameraY => (short)((Ram.Read(CameraYHi) << 8) | Ram.Read(CameraYLo));
 
     public RunKind Kind { get; private set; }
-    public bool InChallenge => Kind is RunKind.ChallengeHunt or RunKind.EggHunt;
+    public bool InEggHunt => Kind == RunKind.EggHunt;
 
     /// <summary>
     /// Whether a setting is on. Marathon is always the game as it was, so that
-    /// times can be compared. Challenges only follow what they are about.
+    /// times can be compared. The Yoshi Egg hunt only follows what it is about.
     /// </summary>
     public bool On(string setting) => _settings[setting] != 0 && (Kind == RunKind.Story
-        || (InChallenge && setting is "gameplay/layout" or "gameplay/robirdo"));
+        || (InEggHunt && setting is "gameplay/layout" or "gameplay/robirdo"));
 
     /// <summary>What a setting with several choices is on, or 0 where extras do not count.</summary>
     public int Choice(string setting) => On(setting) ? _settings[setting] : 0;

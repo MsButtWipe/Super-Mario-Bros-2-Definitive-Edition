@@ -30,7 +30,7 @@ public sealed class AceCoins
     /// <summary>The coins found in this level, a bit for each.</summary>
     public int Found { get; private set; }
 
-    public bool Active => (_game.Kind == RunKind.ChallengeHunt || _game.On("gameplay/ace_coins")) && _game.Level < Classic.Length;
+    public bool Active => _game.On("gameplay/ace_coins") && _game.Level < Classic.Length;
 
     public void NewLevel() => Found = 0;
 
@@ -97,6 +97,7 @@ public sealed class AceCoins
         Found |= 1 << number;
         _game.Ram.Write(SoundEffect2, CoinSound);
         _game.Score.Add(1000, x, y);
+        _game.KeepCoins(Found);
 
         if (Found == (1 << PerLevel) - 1)
         {

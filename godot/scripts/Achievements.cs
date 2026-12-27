@@ -19,7 +19,6 @@ public sealed class Achievements
     private static int BestMedal(Progress p, int level) => Levels.Medal(p.BestTime(level, false), Levels.GoldFrames(level, false));
     private static int Medals(Progress p, int medal) => LevelsWith(level => BestMedal(p, level) >= medal);
     private static int AceCoinLevels(Progress p) => LevelsWith(level => p.Get($"challenge/{Levels.Name(level)}.coins") == (1 << AceCoins.PerLevel) - 1);
-    private static int HighScores(Progress p) => LevelsWith(level => p.Get($"challenge/{Levels.Name(level)}.score") >= ChallengeSource.Target(level));
     private static int EggLevels(Progress p) => LevelsWith(level => p.Get("egg_hunt/" + Levels.Name(level)) > 0);
     private static int Visited(Progress p) => LevelsWith(p.Visited);
     private static int Full(Progress p, bool warp) => p.BestTime(null, warp) > 0 ? 1 : 0;
@@ -36,8 +35,6 @@ public sealed class Achievements
         new("together", "BETTER TOGETHER", "FINISH A LEVEL WITH OTHERS"),
         new("coins", "RED GOLD", "GET ALL ACE COINS OF A LEVEL", 1, p => Math.Min(1, AceCoinLevels(p))),
         new("coins_all", "ACE COLLECTOR", "GET EVERY ACE COIN", Levels.Count, AceCoinLevels),
-        new("hunt", "HEAD HUNTER", "GET A HIGH SCORE MEDAL", 1, p => Math.Min(1, HighScores(p))),
-        new("hunt_all", "TOP OF THE LIST", "GET EVERY HIGH SCORE MEDAL", Levels.Count, HighScores),
         new("eggs", "WHO LAID THESE?", "FIND BOTH EGGS IN A LEVEL", 1, p => Math.Min(1, EggLevels(p))),
         new("eggs_all", "EGG-CELLENT!", "FIND EVERY YOSHI EGG", Levels.Count, EggLevels),
         new("bronze", "A GOOD WARM-UP", "BRONZE TIME IN EVERY LEVEL", Levels.Count, p => Medals(p, 1)),

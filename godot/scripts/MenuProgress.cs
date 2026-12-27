@@ -6,12 +6,12 @@ using System.Linq;
 namespace Smb2Godot;
 
 /// <summary>How a run ended.</summary>
-public sealed record RunResult(RunPlan Plan, int Frames, int Previous, bool Warped, int Score = 0, int Coins = 0)
+public sealed record RunResult(RunPlan Plan, int Frames, int Previous, bool Warped)
 {
     public bool NewBest => Frames > 0 && (Previous <= 0 || Frames < Previous);
 }
 
-/// <summary>The menu's pages for save files, the story, Challenges and Marathon.</summary>
+/// <summary>The menu's pages for save files, the story, the Yoshi Egg hunt and Marathon.</summary>
 public partial class MenuOverlay
 {
     private const int GridX = 26, GridY = 52, GridAcross = 38, GridDown = 20;
@@ -107,7 +107,7 @@ public partial class MenuOverlay
     private List<MenuItem> ModeItems() => new()
     {
         Item("STORY", OpenStory, "SAVE THE DREAM WORLD"),
-        Item("CHALLENGES", () => GoTo(Page.Challenges), "SOMETHING TO FIND\nIN EVERY LEVEL"),
+        Item("YOSHI EGG HUNT", () => OpenLevels(RunKind.EggHunt), "FIND BOTH HIDDEN EGGS"),
         Item("MARATHON", () => OpenMarathon(), "RACE AGAINST\nTHE CLOCK"),
         Item("BACK", Back),
     };
@@ -132,13 +132,6 @@ public partial class MenuOverlay
         Item("BACK", Back),
     };
 
-    private List<MenuItem> ChallengeItems() => new()
-    {
-        Item("CHALLENGE HUNT", () => OpenLevels(RunKind.ChallengeHunt, ChallengeSource.HasHunt), "FIVE ACE COINS AND\nA HIGH SCORE"),
-        Item("YOSHI EGG HUNT", () => OpenLevels(RunKind.EggHunt, ChallengeSource.HasEggHunt), "FIND BOTH HIDDEN EGGS"),
-        Item("BACK", Back),
-    };
-
     private void OpenMarathon()
     {
         if (_main.CanPlayTogether)
@@ -154,7 +147,7 @@ public partial class MenuOverlay
     private List<MenuItem> MarathonItems() => new()
     {
         Item("FULL MARATHON", () => { _runLevel = null; GoTo(Page.RunType); }),
-        Item("SINGLE LEVEL", () => OpenLevels(RunKind.LevelMarathon, true)),
+        Item("SINGLE LEVEL", () => OpenLevels(RunKind.LevelMarathon)),
         GhostRow(),
         Item("BACK", Back),
     };
@@ -173,14 +166,8 @@ public partial class MenuOverlay
         _settings.Save();
     }
 
-    private void OpenLevels(RunKind kind, bool there)
+    private void OpenLevels(RunKind kind)
     {
-        if (!there)
-        {
-            ShowMessage("NOT IN THIS VERSION YET");
-            return;
-        }
-
         _choosing = kind;
         GoTo(Page.Levels);
     }
@@ -198,7 +185,7 @@ public partial class MenuOverlay
         return items;
     }
 
-    private bool Unlocked(int level) => _choosing == RunKind.EggHunt ? ChallengeSource.EggUnlocked(level) : Saves.Visited(level);
+    private bool Unlocked(int level) => _choosing == RunKind.EggHunt ? YoshiHunt.Unlocked(level) : Saves.Visited(level);
 
     private void ChooseLevel(int level)
     {
@@ -256,7 +243,7 @@ public partial class MenuOverlay
     private static Page PageOf(RunPlan plan) => plan?.Kind switch
     {
         RunKind.FullMarathon or RunKind.LevelMarathon => Page.Marathon,
-        RunKind.ChallengeHunt or RunKind.EggHunt => Page.Challenges,
+        RunKind.EggHunt => Page.Levels,
         _ => Page.Title,
     };
 
@@ -305,7 +292,7 @@ public partial class MenuOverlay
     private void DrawLevels()
     {
         DrawPanel(Panel);
-        DrawCentered(_choosing switch { RunKind.LevelMarathon => "SINGLE LEVEL", RunKind.EggHunt => "YOSHI EGG HUNT", _ => "CHALLENGE HUNT" }, HeaderY, SelectedColor);
+        DrawCentered(_choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "SINGLE LEVEL", HeaderY, SelectedColor);
 
         for (var i = 0; i < Levels.Count; i++)
         {
@@ -341,18 +328,10 @@ public partial class MenuOverlay
                 DrawText("GOLD " + Levels.Time(Levels.GoldFrames(level, true))[..5], new Vector2(left, 144), DimColor);
             }
         }
-        else if (_choosing == RunKind.EggHunt)
+        else
         {
             DrawText("BEST TIME", new Vector2(left, 76), DimColor);
             DrawText(Levels.Time(Saves.Get("egg_hunt/" + Levels.Name(level))), new Vector2(left, 86), TextColor);
-        }
-        else
-        {
-            DrawText("SCORE", new Vector2(left, 76), DimColor);
-            DrawText(Saves.Get($"challenge/{Levels.Name(level)}.score").ToString(), new Vector2(left, 86), TextColor);
-            DrawText("GOAL " + ChallengeSource.Target(level), new Vector2(left, 98), DimColor);
-            DrawText("ACE COINS", new Vector2(left, 118), DimColor);
-            DrawCoins(new Vector2(left, 129), Saves.Get($"challenge/{Levels.Name(level)}.coins"));
         }
     }
 
@@ -365,24 +344,9 @@ public partial class MenuOverlay
                 DrawRect(new Rect2(at, new Vector2(22, 2)), medal > 0 ? MedalColors[medal - 1] : new Color(0, 0, 0, 0.4f));
                 break;
 
-            case RunKind.EggHunt:
+            default:
                 DrawRect(new Rect2(at, new Vector2(22, 2)), Saves.Get("egg_hunt/" + Levels.Name(level)) > 0 ? MedalColors[2] : new Color(0, 0, 0, 0.4f));
                 break;
-
-            default:
-                var coins = Saves.Get($"challenge/{Levels.Name(level)}.coins") == 31;
-                var score = Saves.Get($"challenge/{Levels.Name(level)}.score") >= ChallengeSource.Target(level);
-                DrawRect(new Rect2(at, new Vector2(10, 2)), coins ? MedalColors[2] : new Color(0, 0, 0, 0.4f));
-                DrawRect(new Rect2(at + new Vector2(12, 0), new Vector2(10, 2)), score ? MedalColors[2] : new Color(0, 0, 0, 0.4f));
-                break;
-        }
-    }
-
-    private void DrawCoins(Vector2 at, int coins)
-    {
-        for (var i = 0; i < 5; i++)
-        {
-            DrawMedal(at + new Vector2(i * 10, 0), (coins >> i & 1) != 0 ? MedalColors[2] : new Color(0, 0, 0, 0.45f));
         }
     }
 
@@ -414,16 +378,7 @@ public partial class MenuOverlay
             DrawText(value, new Vector2(200 - _font.TextWidth(value), y), color);
         }
 
-        if (plan.Kind == RunKind.ChallengeHunt)
-        {
-            var name = Levels.Name(plan.Level);
-            Line("SCORE", _result.Score.ToString(), 64, _result.Score >= ChallengeSource.Target(plan.Level) ? SelectedColor : TextColor);
-            Line("GOAL", ChallengeSource.Target(plan.Level).ToString(), 78, TextColor);
-            Line("BEST", Saves.Get($"challenge/{name}.score").ToString(), 92, TextColor);
-            DrawText("ACE COINS", new Vector2(56, 110), DimColor);
-            DrawCoins(new Vector2(150, _font.TextWidth("ACE COINS") > 88 ? 120 : 110), Saves.Get($"challenge/{name}.coins"));
-        }
-        else if (plan.Kind == RunKind.EggHunt)
+        if (plan.Kind == RunKind.EggHunt)
         {
             Line("TIME", Levels.Time(_result.Frames), 64, TextColor);
             Line("BEST", Levels.Time(Saves.Get("egg_hunt/" + Levels.Name(plan.Level))), 78, TextColor);

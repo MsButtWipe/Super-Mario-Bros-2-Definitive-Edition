@@ -27,7 +27,7 @@ public sealed class Comfort
 
     private readonly GameSettings _settings;
 
-    /// <summary>In Marathon and Challenges everybody plays by the same rules.</summary>
+    /// <summary>In Marathon and the Yoshi Egg hunt everybody plays by the same rules.</summary>
     public bool Fair { get; set; }
 
     public Comfort(Nescafe.Console console, Smb2Code code, Party party, GameSettings settings)
