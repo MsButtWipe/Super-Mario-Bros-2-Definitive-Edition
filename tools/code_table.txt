@@ -181,3 +181,6 @@ SubspaceTile=DoSubspaceTileRemap
 ?EnemyTouch=EnemyCollisionBehavior_Enemy
 ?KillEnemy=CheckCollisionWithPlayer_KillEnemy
 ?ReplaceTile=loc_BANK0_937C
+
+# The scene after Wart, once everything is set up for it
+?AfterWart=FreeSubconsScene_JumpingLoop

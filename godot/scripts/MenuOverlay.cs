@@ -777,6 +777,7 @@ public partial class MenuOverlay : Node2D
             },
             "VISUALS" => new List<MenuItem>
             {
+                Choice("SUB-TITLE", "visuals/subtitle", "THE SIGN BELOW THE LOGO", OnOff),
                 Choice("TEXT SHADOWS", "visuals/text_shadows", "", OnOff),
                 Choice("VISIBLE TIMERS", "visuals/visible_timers", "HOW LONG STARS LAST", OnOff),
                 StyleChoice("GAME STYLE", "visuals/style", "WHICH VERSION IT LOOKS LIKE"),
@@ -802,6 +803,7 @@ public partial class MenuOverlay : Node2D
                 Choice("SLOWDOWN", "gameplay/slowdown", "WITH MANY ENEMIES, AS ON NES", OnOff),
                 Choice("SHORT CARDS", "gameplay/short_cards", "LESS WAITING BEFORE LEVELS", OnOff),
                 Choice("SKIP BONUS CHANCE", "gameplay/skip_bonus", "NO SLOTS AFTER LEVELS", OnOff),
+                Choice("SKIP CUTSCENES", "gameplay/skip_cutscenes", "NOT THE CREDITS", OnOff),
                 Choice("PAUSE UNFOCUSED", "gameplay/pause_unfocused", "WHEN YOU SWITCH WINDOWS", OnOff),
                 Choice("SCORE", "gameplay/score", "POINTS AND COMBOS", OnOff),
                 Choice("ACE COINS", "gameplay/ace_coins", "FIVE RED COINS IN EACH LEVEL", OnOff),

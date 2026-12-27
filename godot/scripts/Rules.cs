@@ -17,7 +17,9 @@ public sealed class Rules
     private const ushort XHi = 0x14, YHi = 0x1E, XLo = 0x28, YLo = 0x32;
     private const ushort Health = 0x04C2, MostHearts = 0x04C3, SkyFlash = 0x04C6;
     private const ushort LevelInit = 0x04E7, AreaInit = 0x04E8, PageInit = 0x04E9, TransitionInit = 0x04EA, GameMode = 0x04EC;
-    private const ushort Page = 0x0533, LastPage = 0x053F, AreaTransition = 0x0627, SoundEffect1 = 0x0602;
+    private const ushort Page = 0x0533, LastPage = 0x053F, AreaTransition = 0x0627, SoundEffect1 = 0x0602, MusicQueue = 0x0603;
+    private const ushort SceneTimer = 0x83;
+    private const byte EndingMusic = 4, SceneTime = 0x60;
     private const ushort LevelMap = 0x6000;
     private const byte Sky = 0x40, TickSound = 0x40;
     private const int Climbing = 1;
@@ -58,6 +60,20 @@ public sealed class Rules
         var cpu = game.Cpu;
 
         game.Hook("LevelCard", () => _frames = 0);
+        game.Hook("AfterWart", () =>
+        {
+            // Runs against the clock keep it, so that times stay comparable. The credits always stay.
+            if (game.On("gameplay/skip_cutscenes") && game.Kind == RunKind.Story)
+            {
+                // Its time is up at once, and the game closes the curtain as always.
+                if (game.Ram.Read(SceneTimer) == SceneTime)
+                {
+                    game.Ram.Write(MusicQueue, EndingMusic);
+                }
+
+                game.Ram.Write(SceneTimer, 0);
+            }
+        });
 
         game.Hook("PlayerStateRoutine", () =>
         {

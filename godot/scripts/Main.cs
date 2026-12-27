@@ -1107,6 +1107,7 @@ public partial class Main : Node2D
         if (_intro != null)
         {
             _intro.Logo = _settings["visuals/logo"];
+            _intro.SubTitled = _settings["visuals/subtitle"] == 1;
             _menu.SmallLogo = _intro.SmallLogo(_settings["visuals/style"], _renderer.GetColor);
         }
 

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 
 namespace Smb2Godot;
@@ -230,6 +231,9 @@ public sealed class Intro
     /// <summary>Which logo to show: that of Super Mario Bros. 2, or that of Super Mario Advance.</summary>
     public int Logo { get; set; }
 
+    /// <summary>Whether the "Definitive" sign is below the logo.</summary>
+    public bool SubTitled { get; set; }
+
     /// <summary>While it is not shown. The clouds go on, for the title screen of Advance.</summary>
     public void Wait()
     {
@@ -305,7 +309,14 @@ public sealed class Intro
         if (!ForMenu && Frame >= LogoWaits)
         {
             var logo = art.Logos[Logo];
-            Put(art, logo, (width - logo.Width) / 2, LogoTop(now, logo.Height), false);
+            var logoTop = LogoTop(now, logo.Height) - (SubTitled ? 14 : 0);
+
+            if (SubTitled)
+            {
+                SubTitle.Draw(width / 2, logoTop + logo.Height + 3, width, Height, nes, (at, color) => _picture[at] = color);
+            }
+
+            Put(art, logo, (width - logo.Width) / 2, logoTop, false);
         }
 
         DrawLevel(art, left, top);
@@ -361,7 +372,8 @@ public sealed class Intro
         }
     }
 
-    private const int LogoMiddle = 104;
+    private const int LogoMiddle = 104, SignTop = 160, SignRoom = 7;
+    private const int TwoTop = 138, TwoGap = 13; // the 2 of All-Stars has room above it
 
     // The 2 of All-Stars is lower than that of the NES.
     private static readonly Rect2I LowTwo = new(88, 165, 80, 16);
@@ -375,12 +387,13 @@ public sealed class Intro
         var art = _art[style];
         var logo = art.Logos[Logo];
 
-        if (Logo == 0 || style == Styles.Advance)
+        if ((Logo == 0 && !SubTitled) || style == Styles.Advance)
         {
             return;
         }
 
-        var (left, top) = (nesLeft + 128 - (logo.Width / 2), LogoMiddle - (logo.Height / 2));
+        var up = SubTitled ? SignRoom : 0;
+        var (left, top) = (nesLeft + 128 - (logo.Width / 2), LogoMiddle - (logo.Height / 2) - up);
         var behind = BitConverter.ToInt32(pixels, ((150 * width) + nesLeft + 52) * 4);
 
         void Clear(Rect2I area)
@@ -388,6 +401,26 @@ public sealed class Intro
             for (var i = 0; i < area.Area; i++)
             {
                 BitConverter.TryWriteBytes(pixels.AsSpan((((area.Position.Y + (i / area.Size.X)) * width) + nesLeft + area.Position.X + (i % area.Size.X)) * 4, 4), behind);
+            }
+        }
+
+        // The game's own logo only moves up, and the low 2 of All-Stars a bit more.
+        var own = new List<(int At, int Color)>();
+
+        if (Logo == 0)
+        {
+            foreach (var area in MenuOverlay.TitleMiddle.Append(LowTwo).Take(style == Styles.AllStars ? 3 : 2))
+            {
+                for (var i = 0; i < area.Area; i++)
+                {
+                    var (x, y) = (area.Position.X + (i % area.Size.X), area.Position.Y + (i / area.Size.X));
+                    var color = BitConverter.ToInt32(pixels, ((y * width) + nesLeft + x) * 4);
+
+                    if (color != behind)
+                    {
+                        own.Add((((y - up - (style == Styles.AllStars && y >= TwoTop ? TwoGap : 0)) * width) + nesLeft + x, color));
+                    }
+                }
             }
         }
 
@@ -399,7 +432,24 @@ public sealed class Intro
             leaving = false;
         }
 
-        for (var i = 0; !leaving && i < logo.Pixels.Length; i++)
+        if (leaving)
+        {
+            return;
+        }
+
+        if (SubTitled)
+        {
+            SubTitle.Draw(nesLeft + 128, SignTop, width, Height, style == Styles.Classic, (at, color) =>
+                BitConverter.TryWriteBytes(pixels.AsSpan(at * 4, 4), style == Styles.Classic ? BitConverter.ToInt32(nesColors, color * 4) : color));
+        }
+
+        if (Logo == 0)
+        {
+            own.ForEach(p => BitConverter.TryWriteBytes(pixels.AsSpan(p.At * 4, 4), p.Color));
+            return;
+        }
+
+        for (var i = 0; i < logo.Pixels.Length; i++)
         {
             var (x, y) = (left + (i % logo.Width), top + (i / logo.Width));
 
