@@ -110,7 +110,7 @@ public sealed class DevTools
     private void AddTogether(string text)
     {
         var parts = text.Split(':');
-        var devices = new[] { GameSettings.Keyboard, GameSettings.SecondKeyboard, "test 3", "test 4" }[..int.Parse(parts[2])];
+        var devices = new[] { GameSettings.Keyboard, GameSettings.SecondKeyboard, "test 3", "test 4", "test 5", "test 6", "test 7", "test 8" }[..int.Parse(parts[2])];
         _script.Add((int.Parse(parts[0]), main => main.PlayTogetherNow(Enum.Parse<PlayMode>(parts[1]), devices)));
     }
 

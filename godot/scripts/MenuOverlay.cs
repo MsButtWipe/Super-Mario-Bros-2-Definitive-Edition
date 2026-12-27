@@ -15,7 +15,7 @@ public partial class MenuOverlay : Node2D
 {
     public enum Page
     {
-        Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Multiplayer, Local, Join, Online, Wifi, Host, Code, Text,
+        Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Host, Code, Text,
         Files, Modes, StoryMode, Challenges, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
@@ -129,7 +129,7 @@ public partial class MenuOverlay : Node2D
     /// <summary>Size of the whole picture, which can be larger than the NES screen.</summary>
     public Vector2 ViewSize { get; set; } = new(256, 240);
 
-    public event Action<PlayMode, string[]> PlayTogether;
+    public event Action<PlayMode, string[], RunPlan> PlayTogether;
     public event Action RestartLevel;
     public event Action ResetGame;
 
@@ -300,7 +300,7 @@ public partial class MenuOverlay : Node2D
             case Page.Title:
                 _items = new List<MenuItem>
                 {
-                    Item("PLAY GAME", () => { _erasing = _pickingSave = false; GoTo(Page.Files); }),
+                    Item("PLAY GAME", OpenPlay),
                     Item("SETTINGS", () => GoTo(Page.Settings)),
                     Item(Mark("EXTRAS", Account.Conflict), () => GoTo(Page.Extras)),
                 };
@@ -328,6 +328,11 @@ public partial class MenuOverlay : Node2D
                 if (Net.CanChat)
                 {
                     _items.Add(Item("CHAT", () => OpenChat(true)));
+                }
+
+                if (_main.CanChangePlayers)
+                {
+                    _items.Add(Item("ADD/REMOVE PLAYERS", OpenPlayers));
                 }
 
                 if (_main.CanChangeCharacter)
@@ -366,31 +371,31 @@ public partial class MenuOverlay : Node2D
                 };
                 break;
 
-            case Page.Multiplayer:
-                _items = new List<MenuItem>
-                {
-                    Item("LOCAL", OpenLocal, "PLAY ON THIS DEVICE"),
-                    Item("WI-FI", () => OpenOnline(true), "PLAY WITH PEOPLE ON\nTHE SAME WI-FI"),
-                    Item("ONLINE", () => OpenOnline(false), "PLAY OVER THE INTERNET"),
-                    Item("BACK", Back),
-                };
+            case Page.Place:
+                _items = PlaceItems();
+                _selected = _local ? 1 : 0;
                 break;
 
-            case Page.Local:
-                _items = new List<MenuItem>
-                {
-                    Item("TAKE TURNS", () => OpenJoin(PlayMode.Turns), "PLAY ONE AT A TIME,\nEACH IN YOUR OWN GAME"),
-                    Item("CO-OP", () => OpenJoin(PlayMode.Coop), "PLAY TOGETHER AND\nSHARE YOUR LIVES"),
-                    Item("VS", () => OpenJoin(PlayMode.Versus), "RACE TO THE END OF\nEACH LEVEL"),
-                    SplitChoice(),
-                    Item("BACK", Back),
-                };
+            case Page.Connect:
+                _items = ConnectItems();
                 break;
+
+            case Page.Counts:
+                _items = CountItems();
+                ShowCard(_playerCount - LeastPlayers, true);
+                break;
+
+            case Page.Players:
+                _items = PlayerItems();
+                _selected = _items.Count - 1;
+                break;
+
+            case Page.Local: _items = LocalItems(); break;
 
             case Page.Join:
                 _items = new List<MenuItem>();
 
-                for (var i = 0; i < Party.MaxPlayers; i++)
+                for (var i = 0; i < _playerCount; i++)
                 {
                     var row = i;
                     _items.Add(new MenuItem { Label = "", Value = () => JoinText(row), Activate = () => ClickPlayer(row) });
@@ -398,7 +403,7 @@ public partial class MenuOverlay : Node2D
 
                 _items.Add(Item("START", StartTogether));
                 _items.Add(Item("BACK", Back));
-                _selected = Party.MaxPlayers;
+                _selected = _playerCount;
                 break;
 
             case Page.Online: _items = OnlineItems(); break;
@@ -467,18 +472,20 @@ public partial class MenuOverlay : Node2D
             Page.Modifiers => "MODIFIERS",
             Page.Achievements => "ACHIEVEMENTS",
             Page.Extras => "EXTRAS",
-            Page.Multiplayer => "MULTIPLAYER",
+            Page.Players => "ADD/REMOVE PLAYERS",
+            Page.Connect => "ONLINE",
+            Page.Counts => "LOCAL",
             Page.Host => "HOST GAME",
             Page.Code => "JOIN GAME",
             Page.Files when page == Page.Online => "SAVE",
-            Page.Online or Page.Wifi when page == Page.Multiplayer => _overWifi ? "WI-FI" : "ONLINE",
-            Page.Local when page == Page.Multiplayer => "LOCAL",
+            Page.Online or Page.Wifi when page == Page.Connect => _overWifi ? "WI-FI/LAN" : "CODE",
+            Page.Place => "PLAY GAME",
             Page.Join => _mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" },
             Page.Credits => "CREDITS",
             Page.Account => "ACCOUNT",
             Page.Updates => "UPDATES",
-            Page.Files => "PLAY GAME",
-            Page.StoryMode => "STORY",
+            Page.Files when page == Page.Place => "SOLO",
+            Page.StoryMode => _local ? "CO-OP" : "STORY",
             Page.Challenges => "CHALLENGES",
             Page.Marathon => "MARATHON",
             Page.RunType => "FULL MARATHON",
@@ -520,8 +527,13 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Files when _pickingSave: GoTo(Page.Online); break;
+            case Page.Files: GoTo(_local ? Page.Counts : Page.Place); break;
+            case Page.Counts or Page.Connect: GoTo(Page.Place); break;
+            case Page.Players: LeavePlayers(); break;
+            case Page.Local: GoTo(Page.Files); break;
+            case Page.Join when _joined.Count == 0 && _together != null && Saves.HasStory: GoTo(Page.StoryMode); break;
+            case Page.StoryMode when _local: GoTo(Page.Local); break;
             case Page.Modes: GoTo(Page.Files); break;
-            case Page.Multiplayer: GoTo(Page.Modes); break;
             case Page.Host or Page.Code: GoTo(Page.Online); break;
             case Page.StoryMode or Page.Challenges or Page.Marathon: GoTo(Page.Modes); break;
             case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Challenges); break;
@@ -532,9 +544,10 @@ public partial class MenuOverlay : Node2D
             case Page.Saves or Page.Mods or Page.Devices: GoTo(Page.Account); break;
             case Page.Linking or Page.Unlink or Page.Send: GoTo(Page.Devices); break;
 
-            case Page.Local:
+            case Page.Online when Net.InRoom: GoTo(Page.Title); break;
+
             case Page.Online or Page.Wifi:
-                GoTo(Page.Multiplayer);
+                GoTo(Page.Connect);
                 break;
 
             case Page.Join when _joined.Count > 0:
@@ -577,25 +590,10 @@ public partial class MenuOverlay : Node2D
         }
     }
 
-    private void OpenLocal()
-    {
-        if (Net.Active)
-        {
-            ShowMessage("LEAVE THE ONLINE GAME FIRST");
-        }
-        else if (_main.CanPlayTogether)
-        {
-            GoTo(Page.Local);
-        }
-        else
-        {
-            ShowMessage("NOT WITH THIS RESOURCE PACK");
-        }
-    }
-
-    private void OpenJoin(PlayMode mode)
+    private void OpenJoin(PlayMode mode, RunPlan story = null)
     {
         _mode = mode;
+        _together = story;
         _joined.Clear();
         GoTo(Page.Join);
     }
@@ -608,7 +606,7 @@ public partial class MenuOverlay : Node2D
     private void Join(string device)
     {
         // Taking turns, several players can use the same controls.
-        if (_joined.Count >= Party.MaxPlayers || (_mode != PlayMode.Turns && _joined.Contains(device)))
+        if (_joined.Count >= _playerCount || (_mode != PlayMode.Turns && _joined.Contains(device)))
         {
             return;
         }
@@ -628,13 +626,13 @@ public partial class MenuOverlay : Node2D
 
     private void StartTogether()
     {
-        if (_joined.Count < 2)
+        if (_joined.Count < _playerCount)
         {
-            ShowMessage("TWO PLAYERS NEEDED");
+            ShowMessage("SOMEONE IS STILL MISSING");
             return;
         }
 
-        PlayTogether?.Invoke(_mode, _joined.ToArray());
+        PlayTogether?.Invoke(_mode, _joined.ToArray(), _together);
     }
 
     private void DrawJoinNote()
@@ -647,7 +645,7 @@ public partial class MenuOverlay : Node2D
             note += "\nPRESS JUMP TWICE TO SHARE CONTROLS.";
         }
 
-        DrawNote(note.Trim(), 146, DimColor);
+        DrawNote(note.Trim(), ListY + (_items.Count * ListSpacing) + 6, DimColor);
     }
 
     /// <summary>A longer text, in lines of whole words.</summary>
@@ -668,9 +666,9 @@ public partial class MenuOverlay : Node2D
         switch (@event)
         {
             case InputEventKey { Pressed: true, Echo: false } key when key.Keycode is Key.Enter or Key.KpEnter:
-                if (_selected < Party.MaxPlayers)
+                if (_selected < _playerCount)
                 {
-                    _selected = Party.MaxPlayers;
+                    _selected = _playerCount;
                 }
 
                 Activate();
@@ -803,6 +801,7 @@ public partial class MenuOverlay : Node2D
                 Choice("SLOWDOWN", "gameplay/slowdown", "WITH MANY ENEMIES, AS ON NES", OnOff),
                 Choice("SHORT CARDS", "gameplay/short_cards", "LESS WAITING BEFORE LEVELS", OnOff),
                 Choice("SKIP BONUS CHANCE", "gameplay/skip_bonus", "NO SLOTS AFTER LEVELS", OnOff),
+                Choice("JOIN IN A LEVEL", "gameplay/join_in_level", "BY PRESSING JUMP, FOR CO-OP", OnOff),
                 Choice("SKIP CUTSCENES", "gameplay/skip_cutscenes", "NOT THE CREDITS", OnOff),
                 Choice("PAUSE UNFOCUSED", "gameplay/pause_unfocused", "WHEN YOU SWITCH WINDOWS", OnOff),
                 Choice("SCORE", "gameplay/score", "POINTS AND COMBOS", OnOff),
@@ -1138,6 +1137,11 @@ public partial class MenuOverlay : Node2D
             return;
         }
 
+        if (_page == Page.Players && AddPlayer(@event))
+        {
+            return;
+        }
+
         if (_page == Page.Join && HandleJoining(@event))
         {
             return;
@@ -1341,6 +1345,12 @@ public partial class MenuOverlay : Node2D
             return;
         }
 
+        if (_page == Page.Counts)
+        {
+            StepCards(0, direction);
+            return;
+        }
+
         if (_items.Count == 0)
         {
             return;
@@ -1355,7 +1365,7 @@ public partial class MenuOverlay : Node2D
     }
 
     /// <summary>Whether the last row leads to the first again. The same menus as in Super Mario Bros. Definitive Edition.</summary>
-    private bool GoesAround => _page is Page.Files or Page.Multiplayer or Page.Local or Page.Join or Page.Online or Page.Wifi or Page.Host or Page.Code
+    private bool GoesAround => _page is Page.Files or Page.Place or Page.Connect or Page.Local or Page.Join or Page.Players or Page.Online or Page.Wifi or Page.Host or Page.Code
         or Page.Updates || InAccount;
 
     private const int LevelColumns = 3;
@@ -1396,6 +1406,13 @@ public partial class MenuOverlay : Node2D
         {
             Blip();
             MoveInLevels(direction);
+            return;
+        }
+
+        if (_page == Page.Counts)
+        {
+            Blip();
+            StepCards(direction, 0);
             return;
         }
 
@@ -1488,7 +1505,17 @@ public partial class MenuOverlay : Node2D
         switch (button.ButtonIndex)
         {
             case MouseButton.WheelUp or MouseButton.WheelDown when _settings["mouse/wheel"] > 0:
-                Move((button.ButtonIndex == MouseButton.WheelUp) == (_settings["mouse/wheel"] == 1) ? -1 : 1);
+                var step = (button.ButtonIndex == MouseButton.WheelUp) == (_settings["mouse/wheel"] == 1) ? -1 : 1;
+
+                if (_page == Page.Counts)
+                {
+                    Adjust(step);
+                }
+                else
+                {
+                    Move(step);
+                }
+
                 break;
 
             // It never leaves the first menu, which a stray click should not do.
@@ -1577,7 +1604,7 @@ public partial class MenuOverlay : Node2D
             return;
         }
 
-        if (!PointAt(point))
+        if (ClickCardArrow(point) || !PointAt(point))
         {
             return;
         }
@@ -1621,6 +1648,12 @@ public partial class MenuOverlay : Node2D
             if (_selected != i)
             {
                 _selected = i;
+
+                if (_page == Page.Counts)
+                {
+                    ShowCard(i);
+                }
+
                 ForgetSure();
                 Blip();
             }
@@ -1636,10 +1669,10 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join => 54, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Host or Page.Code => 50, Page.Files or Page.Modes or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.Challenges or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Results or Page.Account ? 13 : 16;
-    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code || InAccount ? 224 : _page == Page.Join ? 200 : 160;
+    private int ListSpacing => _page is Page.Join or Page.Players && _items.Count > 8 ? 11 : _page is Page.Players or Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
+    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Host or Page.Code || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -1648,6 +1681,11 @@ public partial class MenuOverlay : Node2D
             return index > Levels.Last
                 ? new Rect2(146, 190, 60, 14)
                 : new Rect2(GridX + (Levels.InWorld(index) * GridAcross), GridY + (Levels.World(index) * GridDown), GridAcross - 4, GridDown - 2);
+        }
+
+        if (_page == Page.Counts)
+        {
+            return CountRow(index);
         }
 
         if (HasBigButtons)
@@ -1677,6 +1715,8 @@ public partial class MenuOverlay : Node2D
 
         _messageTime -= delta;
         _noticeTime -= delta;
+        _cardTime += delta;
+        GlideCards(delta);
         _fitTime = _fitRow == (_page, _selected) ? _fitTime + delta : 0;
         _fitRow = (_page, _selected);
 
@@ -1785,7 +1825,13 @@ public partial class MenuOverlay : Node2D
 
         if (!IsOpen && _main.Caption is { } caption)
         {
-            DrawCentered(caption.Text, caption.Y, caption.Color);
+            var y = caption.Y;
+
+            foreach (var line in caption.Text.Split('\n'))
+            {
+                DrawCentered(line, y, caption.Color);
+                y += 10;
+            }
         }
 
         DrawNotice(view);
@@ -1971,10 +2017,13 @@ public partial class MenuOverlay : Node2D
                 DrawList();
                 break;
 
-            case Page.Multiplayer:
-                DrawCentered("MULTIPLAYER", 60, SelectedColor);
+            case Page.Place or Page.Connect:
+                DrawCentered(_page == Page.Place ? "PLAY GAME" : "ONLINE", 60, SelectedColor);
                 DrawList();
                 break;
+
+            case Page.Counts: DrawCounts(); break;
+            case Page.Players: DrawPlayerList(); break;
 
             case Page.Local:
                 DrawCentered("LOCAL", 52, SelectedColor);
@@ -2063,7 +2112,7 @@ public partial class MenuOverlay : Node2D
     {
         for (var i = 0; i < _items.Count; i++)
         {
-            var player = _page == Page.Join && i < Party.MaxPlayers;
+            var player = (_page == Page.Join && i < _playerCount) || (_page == Page.Players && i < _players.Count);
             var label = Language.T(player ? _items[i].Value() : _items[i].Label);
 
             if (!player && _items[i].Value?.Invoke() is { } value && (value != "" || _items[i].Field))
@@ -2085,8 +2134,8 @@ public partial class MenuOverlay : Node2D
             }
 
             var y = ListY + (i * ListSpacing);
-            var color = !player ? _page == Page.Join && i == Party.MaxPlayers && _joined.Count < 2 ? DimColor : TextColor
-                : i >= _joined.Count ? DimColor : Main.PlayerColor(i);
+            var color = !player ? _page == Page.Join && i == _playerCount && _joined.Count < _playerCount ? DimColor : TextColor
+                : _page == Page.Join && i >= _joined.Count ? DimColor : Main.PlayerColor(i);
             DrawCentered(label, y, i == _selected ? SelectedColor : color);
 
             if (i == _selected)
@@ -2095,7 +2144,7 @@ public partial class MenuOverlay : Node2D
             }
         }
 
-        if (_page is Page.Multiplayer or Page.Local or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
+        if (_page is Page.Place or Page.Connect or Page.Local or Page.Modes or Page.StoryMode or Page.Challenges or Page.RunType && _selected >= 0 && _selected < _items.Count)
         {
             var lines = Wrapped(HelpOf(_items[_selected]), Language.Now == 0 ? 30 : 23); // inside the title's frame
 

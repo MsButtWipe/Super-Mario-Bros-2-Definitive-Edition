@@ -92,7 +92,7 @@ public partial class MenuOverlay
     private void ChooseFile(int slot)
     {
         _main.SelectSlot(slot);
-        GoTo(_pickingSave ? Page.Online : Page.Modes);
+        GoTo(_pickingSave ? Page.Online : _local ? Page.Local : Page.Modes);
     }
 
     private void EraseFile(int slot)
@@ -109,7 +109,6 @@ public partial class MenuOverlay
         Item("STORY", OpenStory, "SAVE THE DREAM WORLD"),
         Item("CHALLENGES", () => GoTo(Page.Challenges), "SOMETHING TO FIND\nIN EVERY LEVEL"),
         Item("MARATHON", () => OpenMarathon(), "RACE AGAINST\nTHE CLOCK"),
-        Item("MULTIPLAYER", () => GoTo(Page.Multiplayer), "HERE OR ONLINE"),
         Item("BACK", Back),
     };
 
@@ -121,14 +120,14 @@ public partial class MenuOverlay
         }
         else
         {
-            PlayRun?.Invoke(new RunPlan(RunKind.Story));
+            PlayStory(false);
         }
     }
 
     private List<MenuItem> StoryItems() => new()
     {
-        Careful("NEW GAME", () => PlayRun?.Invoke(new RunPlan(RunKind.Story)), "STARTS THE STORY OVER"),
-        Item("CONTINUE", () => PlayRun?.Invoke(new RunPlan(RunKind.Story, Continue: true)),
+        Careful("NEW GAME", () => PlayStory(false), "STARTS THE STORY OVER"),
+        Item("CONTINUE", () => PlayStory(true),
             $"LEVEL {Levels.Name(Math.Clamp(Saves.Get("story/level"), 0, Levels.Last))}\nLIVES {Math.Max(0, Saves.Get("story/lives") - 1)}"),
         Item("BACK", Back),
     };

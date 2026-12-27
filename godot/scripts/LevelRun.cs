@@ -109,7 +109,7 @@ public sealed class LevelRun
         Hook("WarpZone", () => OnEnd(true));
         Hook("Ending", () =>
         {
-            if (Plan?.OwnStory == true && !_party.Active)
+            if (Plan?.OwnStory == true && _party.KeepsStory)
             {
                 // Nothing is left to continue.
                 progress.Set(("story/cleared", 1), ("story/level", -1));
@@ -180,7 +180,7 @@ public sealed class LevelRun
             _progress.Visit(level);
         }
 
-        if (Plan.OwnStory && !_party.Active)
+        if (Plan.OwnStory && _party.KeepsStory)
         {
             var values = new (string, int)[9];
             values[0] = ("story/level", level);

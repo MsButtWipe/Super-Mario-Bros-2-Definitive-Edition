@@ -308,21 +308,26 @@ public sealed partial class WideRenderer
 
         var thick = SplitScreen.LineWidth * scale / 2;
 
-        if (frame.Views[1].Place.Position.X > 0)
+        var part = frame.Views[0].Place.Size * scale;
+        var (columns, rows) = ((int)Math.Round(width / part.X), (int)Math.Round(height / part.Y));
+
+        for (var i = 1; i < columns; i++)
         {
-            Fill((width / 2f) - thick, 0, (width / 2f) + thick, height);
+            Fill((part.X * i) - thick, 0, (part.X * i) + thick, height);
         }
 
-        if (frame.Views[^1].Place.Position.Y > 0)
+        for (var i = 1; i < rows; i++)
         {
-            Fill(0, (height / 2f) - thick, width, (height / 2f) + thick);
+            Fill(0, (part.Y * i) - thick, width, (part.Y * i) + thick);
         }
 
-        // With three players there is nobody in the last quarter.
-        if (frame.Views.Length == 3)
+        // With three players, for example, there is nobody in the last quarter.
+        color = 255 << 24;
+
+        for (var i = frame.Views.Length; i < columns * rows; i++)
         {
-            color = 255 << 24;
-            Fill((width / 2f) + thick, (height / 2f) + thick, width, height);
+            var (x, y) = (i % columns, i / columns);
+            Fill((part.X * x) + (x > 0 ? thick : 0), (part.Y * y) + thick, x == columns - 1 ? width : (part.X * (x + 1)) - thick, y == rows - 1 ? height : (part.Y * (y + 1)) - thick);
         }
     }
 }

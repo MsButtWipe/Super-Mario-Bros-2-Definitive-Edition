@@ -313,7 +313,10 @@ public partial class Main : Node2D
     }
 
     /// <summary>Starts what was chosen in the menu, from the title screen or after a run.</summary>
-    private void StartRun(RunPlan plan)
+    private void StartRun(RunPlan plan) => StartRun(plan, null);
+
+    /// <summary>The same with friends on this device, who go on with the story together.</summary>
+    private void StartRun(RunPlan plan, string[] devices)
     {
         if (plan.OwnStory && _online.MayPick)
         {
@@ -335,6 +338,14 @@ public partial class Main : Node2D
         }
 
         game.Extras.Begin(plan);
+
+        if (devices != null)
+        {
+            _mode = PlayMode.Coop;
+            _devices = devices;
+            _party.Begin(PlayMode.Coop, devices.Length);
+        }
+
         game.Watch.SkipTitle();
         _menu.Close();
         BlockHeldButtons();
@@ -537,6 +548,7 @@ public partial class Main : Node2D
         run.LevelBegun += OnLevelBegun;
         extras.Reached += OnReached;
         game.Party.Won += player => _menu.ShowMessage($"PLAYER {player + 1} WINS");
+        game.Party.Changed += OnPlayersChanged;
         game.Watch.LostLife += last => OnLifeLost(game, last);
         game.Watch.Continued += OnContinue;
         CanPlayTogether = code.Complete;
@@ -589,8 +601,14 @@ public partial class Main : Node2D
     /// <summary>Whether the ROM, with its packs, still has everything this needs.</summary>
     public bool CanPlayTogether { get; private set; }
 
-    private void PlayTogether(PlayMode mode, string[] devices)
+    private void PlayTogether(PlayMode mode, string[] devices, RunPlan story)
     {
+        if (story != null)
+        {
+            StartRun(story, devices);
+            return;
+        }
+
         _mode = mode;
         _devices = devices;
         _playing = false;
@@ -614,6 +632,68 @@ public partial class Main : Node2D
         _menu.Close();
         BlockHeldButtons();
         _startFrames = 60;
+    }
+
+    // --- Coming and going in the middle of a level ---------------------------
+
+    private string _lastDevice = GameSettings.Keyboard; // what someone who plays alone holds
+    private (string Device, int Id)[] _playersWanted;
+
+    public Color NesColor(int number) => _renderer.GetColor(number);
+
+    /// <summary>Whether players can be added and removed. The story and co-op allow it, but not runs that are about being fair.</summary>
+    public bool CanChangePlayers => CanPlayTogether && _screen == GameScreen.Level && ShowsLevel && _mode != PlayMode.Turns && !_online.Active
+        && (_run.Plan == null ? _party.Active : _run.Plan.Kind == RunKind.Story);
+
+    /// <summary>What each player holds and who they are now, with the changes that are still to come.</summary>
+    public (string Device, int Id)[] PlayersWanted => _party.Changing ? _playersWanted
+        : (_party.Active ? _devices : new[] { _lastDevice }).Select((device, id) => (device, id)).ToArray();
+
+    /// <summary>Sets who should play once the level goes on. Someone new has -1 as their number.</summary>
+    public void WantPlayers((string Device, int Id)[] players)
+    {
+        var same = players.Length == (_party.Active ? _party.Count : 1) && !players.Where((p, i) => p.Id != i).Any();
+        _playersWanted = same ? null : players;
+        _party.Change(same ? null : Array.ConvertAll(players, p => p.Id));
+    }
+
+    private void OnPlayersChanged(int[] from)
+    {
+        _mode = _party.Mode;
+        _devices = Array.ConvertAll(_playersWanted, p => p.Device);
+        _playersWanted = null;
+        Array.Clear(_taps);
+        Array.Clear(_moveTaps);
+        Array.Clear(_blockedPads);
+        _extras.Moveset.Arrange(from);
+    }
+
+    /// <summary>Pressing Jump on something nobody plays with yet joins in, if that is turned on.</summary>
+    private bool JoinInLevel(InputEvent @event)
+    {
+        if (_menu.IsOpen)
+        {
+            return false;
+        }
+
+        if (_settings["gameplay/join_in_level"] == 1 && CanChangePlayers && !_party.Changing && _party.Count < Party.MaxPlayers
+            && _settings.DeviceThatJumped(@event) is { } device && !Array.Exists(PlayersWanted, p => p.Device == device))
+        {
+            WantPlayers(PlayersWanted.Append((device, -1)).ToArray());
+            return true;
+        }
+
+        if (_mode == PlayMode.Alone)
+        {
+            _lastDevice = @event switch
+            {
+                InputEventJoypadButton { Pressed: true } button => GameSettings.Pad + button.Device,
+                InputEventKey { Pressed: true } or InputEventMouseButton { Pressed: true } => GameSettings.Keyboard,
+                _ => _lastDevice,
+            };
+        }
+
+        return false;
     }
 
     /// <summary>Back on the title screen, everybody chooses again how to play.</summary>
@@ -828,14 +908,16 @@ public partial class Main : Node2D
                 names.Add(_mode == PlayMode.Versus ? $"{name} {_party.Wins[i]}" : name);
             }
 
-            return (string.Join(_mode == PlayMode.Versus ? "  " : " + ", names), Colors.White, 12);
+            var between = _mode == PlayMode.Versus ? "  " : " + ";
+            return names.Count <= 4 ? (string.Join(between, names), Colors.White, 12)
+                : (string.Join(between, names.Take(4)) + "\n" + string.Join(between, names.Skip(4)), Colors.White, 6);
         }
     }
 
     // The same colors as Super Mario Bros. Definitive Edition.
     public static Color PlayerColor(int player)
     {
-        return new Color(new[] { "5050ff", "f73910", "1a912e", "ffb762" }[player % 4]).Lerp(Colors.White, 0.4f);
+        return new Color(new[] { "5050ff", "f73910", "1a912e", "ffb762", "a83ce0", "00a8a8", "ff70b8", "909090" }[player % 8]).Lerp(Colors.White, 0.4f);
     }
 
     private byte[] ApplyPacks(out string problem)
@@ -1043,6 +1125,14 @@ public partial class Main : Node2D
             PlayMode.Turns => _devices[_turn] == GameSettings.Keyboard ? 0 : -1,
             _ => Array.IndexOf(_devices, GameSettings.Keyboard),
         };
+
+        if (_mode is PlayMode.Coop or PlayMode.Versus && !_party.Active)
+        {
+            // The others have left, so the last one plays alone, with any device.
+            _lastDevice = _devices.FirstOrDefault() ?? GameSettings.Keyboard;
+            _mode = PlayMode.Alone;
+        }
+
         ReadInput();
 
         // The title screen keeps running behind its menu; levels are paused.
@@ -1421,6 +1511,12 @@ public partial class Main : Node2D
             return;
         }
 
+        if (JoinInLevel(@event))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (_story)
         {
             if (EndsStory(@event))
@@ -1690,7 +1786,7 @@ public partial class Main : Node2D
                 held = GameSettings.CleanDirections(held | ReadMouse(i, x, y));
             }
 
-            _moveTaps[i] |= _menu.IsOpen ? 0 : _settings.ReadMoves(_devices[i]);
+            _moveTaps[i] |= _menu.IsOpen ? 0 : _settings.ReadMoves(_devices[i], shared);
 
             // Taking turns, everybody plays a game of their own.
             if (_mode != PlayMode.Turns || i == _turn)
@@ -1964,7 +2060,7 @@ public partial class Main : Node2D
     // --- Used by the developer tools -----------------------------------------
 
     public void StartRunNow(RunPlan plan) => StartRun(plan);
-    public void PlayTogetherNow(PlayMode mode, string[] devices) => PlayTogether(mode, devices);
+    public void PlayTogetherNow(PlayMode mode, string[] devices) => PlayTogether(mode, devices, null);
     public Nescafe.Console Console => _console;
     public GameScreen CurrentScreen => _screen;
     public MenuOverlay Menu => _menu;

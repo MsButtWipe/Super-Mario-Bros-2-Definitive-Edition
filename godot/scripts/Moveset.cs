@@ -95,6 +95,17 @@ public sealed class Moveset
     /// <summary>Races and challenges are about being fair.</summary>
     private bool Can(string move) => _game.On("moveset/" + move) && _game.Kind == RunKind.Story;
 
+    /// <summary>Players came or went, so everyone takes along what they were doing.</summary>
+    public void Arrange(int[] from)
+    {
+        var (movers, buttons) = ((Mover[])_movers.Clone(), (int[])Buttons.Clone());
+
+        for (var i = 0; i < _movers.Length; i++)
+        {
+            (_movers[i], Buttons[i]) = from[i] < 0 ? (new Mover(), 0) : (movers[from[i]], buttons[from[i]]);
+        }
+    }
+
     public void NewTry()
     {
         for (var i = 0; i < _movers.Length; i++)

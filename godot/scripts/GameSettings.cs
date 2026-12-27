@@ -101,6 +101,7 @@ public sealed class GameSettings
         ("gameplay", "short_cards", 1, 1),
         ("gameplay", "skip_bonus", 0, 1),
         ("gameplay", "skip_cutscenes", 0, 1),
+        ("gameplay", "join_in_level", 0, 1),
         ("gameplay", "auto_run", 0, 1),
         ("gameplay", "pause_unfocused", 0, 1),
         ("marathon", "ghost", 1, 1),
@@ -289,12 +290,12 @@ public sealed class GameSettings
         ("move_up", 8), ("move_down", 4), ("move_left", 2), ("move_right", 1), ("air_twirl", Touch.TwirlBit), ("dive", Touch.DiveBit),
     };
 
-    // Fixed keys for sharing the keyboard: jump, run, up, down, left, right
-    private static readonly int[] SetBits = { 0x80, 0x40, 8, 4, 2, 1 };
+    // Fixed keys for sharing the keyboard: jump, run, up, down, left, right, and the added moves
+    private static readonly int[] SetBits = { 0x80, 0x40, 8, 4, 2, 1, Touch.TwirlBit, Touch.DiveBit };
     private static readonly Key[][] KeySets =
     {
-        new[] { Key.G, Key.F, Key.W, Key.S, Key.A, Key.D },
-        new[] { Key.Period, Key.Comma, Key.Up, Key.Down, Key.Left, Key.Right },
+        new[] { Key.G, Key.F, Key.W, Key.S, Key.A, Key.D, Key.H, Key.V },
+        new[] { Key.Period, Key.Comma, Key.Up, Key.Down, Key.Left, Key.Right, Key.Slash, Key.M },
     };
 
     /// <summary>The keys that do not get in the way of the first player's own.</summary>
@@ -314,9 +315,9 @@ public sealed class GameSettings
     public Key SecondJumpKey => KeySets[SecondSet][0];
 
     /// <summary>The same for the buttons of the added moves, as <see cref="Moveset"/> knows them.</summary>
-    public int ReadMoves(string device)
+    public int ReadMoves(string device, bool shared)
     {
-        var held = device == Keyboard ? Touch.Held : 0;
+        var held = (device == Keyboard ? Touch.Held : 0) | ReadSet(device, shared);
 
         foreach (var (action, bit) in PlayActions)
         {
@@ -336,14 +337,8 @@ public sealed class GameSettings
 
     private static int MovesOf(int held) => ((held & Touch.TwirlBit) != 0 ? Moveset.TwirlButton : 0) | ((held & Touch.DiveBit) != 0 ? Moveset.DiveButton : 0);
 
-    /// <summary>What is held on a device. When two share the keyboard, the first gets the other set of keys as well.</summary>
-    public byte ReadDevice(string device, bool shared)
+    private int ReadSet(string device, bool shared)
     {
-        if (Tested.TryGetValue(device, out var tested))
-        {
-            return tested;
-        }
-
         var held = 0;
 
         if (device == SecondKeyboard || (device == Keyboard && shared))
@@ -355,6 +350,28 @@ public sealed class GameSettings
                 held |= Input.IsKeyPressed(set[i]) ? SetBits[i] : 0;
             }
         }
+
+        return held;
+    }
+
+    /// <summary>The device whose jump button this is, or null.</summary>
+    public string DeviceThatJumped(InputEvent @event) => @event switch
+    {
+        InputEventKey { Pressed: true, Echo: false } key when Matches("jump", key) => Keyboard,
+        InputEventKey { Pressed: true, Echo: false } key when key.Keycode == SecondJumpKey => SecondKeyboard,
+        InputEventJoypadButton { Pressed: true } button when Matches("jump", button) => Pad + button.Device,
+        _ => null,
+    };
+
+    /// <summary>What is held on a device. When two share the keyboard, the first gets the other set of keys as well.</summary>
+    public byte ReadDevice(string device, bool shared)
+    {
+        if (Tested.TryGetValue(device, out var tested))
+        {
+            return tested;
+        }
+
+        var held = ReadSet(device, shared) & 0xFF;
 
         foreach (var (action, bit) in PlayActions)
         {
@@ -378,7 +395,7 @@ public sealed class GameSettings
     {
         Keyboard => Touch.Phone ? "TOUCH SCREEN" : "KEYBOARD",
         SecondKeyboard => "KEYBOARD 2",
-        _ => "CONTROLLER " + (int.Parse(device[Pad.Length..]) + 1),
+        _ => "CONTROLLER " + (int.TryParse(device[Pad.Length..], out var number) ? number + 1 : device),
     };
 
     /// <summary>Whether a key or button press belongs to an action.</summary>

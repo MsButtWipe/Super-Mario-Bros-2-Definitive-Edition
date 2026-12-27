@@ -45,7 +45,7 @@ public readonly record struct Seat(int X, int Y, bool Lost, bool OnGround);
 /// <summary>
 /// Gives the players on one device their own views of the level, just as in Super
 /// Mario Bros. Definitive Edition. Static is always split: halves for two players,
-/// quarters for three or four. Dynamic shares one picture while everyone is close.
+/// quarters for three or four, and smaller parts for up to eight. Dynamic shares one picture while everyone is close.
 /// Two groups that move apart get a dividing line that turns with the direction
 /// between them, and the picture never jumps, because the views only drift apart as
 /// far as they have to. Three or four players who are all in different places get
@@ -61,6 +61,7 @@ public sealed class SplitScreen
     public const float LineWidth = 2;
 
     private const float WideShape = 1.6f;      // below this, two views next to each other would be too narrow
+    private const float Narrow = 160;          // below this many pixels across, there are more rows instead
     private const float StackedZoom = 0.75f;   // with one view above the other
     private const float Together = 0.5f;       // how much of the picture everyone may take up before it splits
     private const float Glide = 10;            // pixels in a frame
@@ -150,9 +151,9 @@ public sealed class SplitScreen
             _ => new List<int[]> { everyone },
         };
 
-        var blended = Style != Static && _groups.Count < 3;
+        var blended = _groups.Count < 2 || (Style != Static && _groups.Count < 3);
         var places = blended ? _groups.ConvertAll(_ => new Rect2(Vector2.Zero, Size)) : Places(_groups.Count);
-        var zoom = blended ? 1 : _groups.Count > 2 ? 0.5f : places[1].Position.X > 0 ? 1 : StackedZoom;
+        var zoom = blended ? 1 : _groups.Count > 2 ? 1f / PartsFor(_groups.Count, Size).Y : places[1].Position.X > 0 ? 1 : StackedZoom;
         var look = (places[0].Size / zoom).Round();
         var spread = Around(everyone);
         var share = 1f;
@@ -289,8 +290,36 @@ public sealed class SplitScreen
             1 => new List<Rect2> { new(Vector2.Zero, Size) },
             2 when Size.X >= Size.Y * WideShape => new List<Rect2> { new(0, 0, half.X, Size.Y), new(half.X, 0, half.X, Size.Y) },
             2 => new List<Rect2> { new(0, 0, Size.X, half.Y), new(0, half.Y, Size.X, half.Y) },
-            _ => Enumerable.Range(0, count).Select(i => new Rect2(half * new Vector2(i % 2, i / 2), half)).ToList(),
+            _ => Grid(count),
         };
+    }
+
+    private List<Rect2> Grid(int count)
+    {
+        var parts = PartsFor(count, Size);
+        var part = Size / parts;
+        return Enumerable.Range(0, count).Select(i => new Rect2(part * new Vector2(i % parts.X, i / parts.X), part)).ToList();
+    }
+
+    /// <summary>How many views fit next to and above each other.</summary>
+    public static Vector2I PartsFor(int count, Vector2 size)
+    {
+        if (count <= 4)
+        {
+            return new Vector2I(2, 2);
+        }
+
+        for (var rows = 2; rows <= 3; rows++)
+        {
+            var columns = (count + rows - 1) / rows;
+
+            if (size.X / columns * rows >= Narrow)
+            {
+                return new Vector2I(columns, rows);
+            }
+        }
+
+        return new Vector2I(2, (count + 1) / 2);
     }
 
     /// <summary>What a view shows around a spot, without looking past the ends of the area.</summary>

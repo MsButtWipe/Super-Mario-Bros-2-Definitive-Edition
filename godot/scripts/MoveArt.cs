@@ -48,6 +48,27 @@ public static class MoveArt
         return Cut[(style, place)] = pixels;
     }
 
+    /// <summary>One picture on its own. The Classic style needs the character's three colors.</summary>
+    public static Image Picture(int style, int character, int look, Color[] colors)
+    {
+        var sheet = GD.Load<Texture2D>($"res://moves/{Sheets[style]}.png").GetImage();
+        sheet.Convert(Image.Format.Rgba8);
+        var picture = sheet.GetRegion(new Rect2I((look - 1) * Size, character * 2 * Size, Size, Size));
+
+        for (var i = 0; colors != null && i < Size * Size; i++)
+        {
+            var color = picture.GetPixel(i % Size, i / Size);
+
+            if (color.A > 0.5f)
+            {
+                var ink = Nearest(color, null);
+                picture.SetPixel(i % Size, i / Size, ink < 3 ? colors[ink] : Colors.White);
+            }
+        }
+
+        return picture;
+    }
+
     private static int Nearest(Color color, int[] colors)
     {
         var best = 0;

@@ -30,7 +30,7 @@ public sealed class Extras
     private readonly Party _party;
     private readonly Progress _progress;
     private int _level = -1;
-    private bool _own = true; // the story of this player's own save
+    private bool _own; // the story of this player's own save
 
     public ExtraMusic Music { get; }
 
@@ -154,7 +154,7 @@ public sealed class Extras
     /// <summary>The story is saved at every character select.</summary>
     private void SaveScore()
     {
-        if (_own && !_party.Active)
+        if (_own && _party.KeepsStory)
         {
             _progress.Set("story/score", Score.Total);
         }

@@ -20,7 +20,7 @@ public readonly record struct Mark(int Player, int X, int Y, MarkKind Kind, stri
 /// </summary>
 public sealed class Party
 {
-    public const int MaxPlayers = 4;
+    public const int MaxPlayers = 8;
 
     // SMB2 work RAM that belongs to the player
     private const ushort XHi = 0x14, YHi = 0x1E, XLo = 0x28, YLo = 0x32;
@@ -75,7 +75,7 @@ public sealed class Party
     private const byte White = 0x30, ToadBlue = 0x11;
 
     private static readonly int[] BigGraphics = { 0, 2, 3, 1 }; // by character; small ones are 4 further
-    private static readonly byte[] SpareColors = { 0x12, 0x2A, 0x28, 0x16, 0x24, 0x30 };
+    private static readonly byte[] SpareColors = { 0x12, 0x28, 0x24, 0x2C, 0x17, 0x2A, 0x16, 0x30 };
 
     private static readonly ushort[] Shared = BuildList();
     private static readonly int[] IndexOf = BuildIndex();
@@ -122,7 +122,7 @@ public sealed class Party
     /// <summary>What each player holds down now, as the game stores it.</summary>
     public byte[] Pads { get; } = new byte[MaxPlayers];
 
-    public int[] Characters { get; } = { 0, 3, 2, 1 };
+    public int[] Characters { get; } = { 0, 3, 2, 1, 0, 3, 2, 1 };
     public int[] Wins { get; } = new int[MaxPlayers];
 
     /// <summary>The player the camera follows.</summary>
@@ -135,6 +135,9 @@ public sealed class Party
     public bool Ready(int player) => _ready[player];
 
     public bool Active => Mode is PlayMode.Coop or PlayMode.Versus;
+
+    /// <summary>Whether what happens is the story's. Races are games of their own.</summary>
+    public bool KeepsStory => Mode is PlayMode.Alone or PlayMode.Coop;
 
     /// <summary>Whether the player moving now runs without holding the button, from the Touch settings.</summary>
     public bool TouchRuns => Touch.Runs && Touch.Player == (Active ? _current : 0);
@@ -159,9 +162,19 @@ public sealed class Party
             return;
         }
 
-        Hook("AfterPlayerWide", MovePlayers);
-        Hook("AfterPlayerTall", MovePlayers);
-        Hook("AfterPlayerSub", MovePlayers);
+        foreach (var name in new[] { "AfterPlayerWide", "AfterPlayerTall", "AfterPlayerSub" })
+        {
+            _cpu.SetHook(code.Offset(name), () =>
+            {
+                ChangePlayers();
+
+                if (Active)
+                {
+                    MovePlayers();
+                }
+            });
+        }
+
         Hook("CameraSpeed", LimitCamera);
         _cpu.SetHook(code.Offset("AreaEdges"), () =>
         {
@@ -222,15 +235,190 @@ public sealed class Party
         Array.Clear(_out);
         Array.Clear(_bubble);
         Array.Clear(Pads);
+        _wanted = null;
     }
 
     public void End()
     {
         Mode = PlayMode.Alone;
+        _wanted = null;
         Choosing = false;
         StopSplit();
         _ram.SpriteBase = null;
         _ram.ExtraSprites.Clear();
+    }
+
+    // --- Coming and going in the middle of a level ----------------------------
+
+    private int[] _wanted; // which player each one was before, or -1 for someone new
+
+    /// <summary>Called when players came or went, with who each of them was before, or -1.</summary>
+    public event Action<int[]> Changed;
+
+    /// <summary>Whether players are still about to come or go.</summary>
+    public bool Changing => _wanted != null;
+
+    /// <summary>
+    /// Adds and removes players as soon as the level lets them: for each one who
+    /// is to play, who they are now, or -1. The first always stays.
+    /// </summary>
+    public void Change(int[] wanted) => _wanted = wanted;
+
+    /// <summary>Whether the level goes on as usual for the player in the game's RAM.</summary>
+    private bool Quiet => _ram.Read(State) == Normal && _ram.Read(PlayerLock) == 0 && _ram.Read(GameMode) == 0 && _ram.Read(AreaTransition) == 0
+        && _ram.Read(AreaInitialized) != 0 && _ram.Read(InRocket) == 0 && _ram.Read(MusicPlaying2) != BossFanfare;
+
+    private void ChangePlayers()
+    {
+        if (_wanted == null)
+        {
+            if (Active && Count == 1)
+            {
+                LeaveAlone();
+            }
+
+            return;
+        }
+
+        var before = Active ? Count : 1;
+        Switch(Active ? Leader : _current);
+
+        // Somebody who stays has to be there for the new ones to appear next to.
+        var host = !Active ? 0 : Array.IndexOf(_wanted, Leader) >= 0 ? Leader : Array.Find(_wanted, i => i >= 0 && Alive(i) && Get(i, State) == Normal);
+
+        if (!Quiet || !Array.Exists(_wanted, i => i == host) || (Active && !Alive(host)))
+        {
+            return;
+        }
+
+        if (!Active)
+        {
+            Mode = PlayMode.Coop;
+            Leader = _current = 0;
+            Characters[0] = _ram.Read(Character) & 3;
+            Array.Clear(Wins);
+            Array.Clear(_out);
+            Array.Clear(_bubble);
+            _collisionHome = -1;
+        }
+
+        for (var i = 0; i < before; i++)
+        {
+            if (Array.IndexOf(_wanted, i) < 0)
+            {
+                DropItem(i);
+            }
+        }
+
+        Lead(host);
+        Store(_current);
+        var order = (int[])_wanted.Clone();
+        _wanted = null;
+        Count = order.Length;
+
+        // Everyone keeps what is theirs, and whoever left makes room behind them.
+        var from = new int[MaxPlayers];
+        var free = 0;
+
+        for (var i = 0; i < MaxPlayers; i++)
+        {
+            while (i >= Count || order[i] < 0)
+            {
+                if (Array.IndexOf(order, free) < 0)
+                {
+                    break;
+                }
+
+                free++;
+            }
+
+            from[i] = i < Count && order[i] >= 0 ? order[i] : free++;
+        }
+
+        Arrange(_state, from);
+        Arrange(_held, from);
+        Arrange(_out, from);
+        Arrange(_return, from);
+        Arrange(_bubble, from);
+        Arrange(_bubbleX, from);
+        Arrange(_bubbleY, from);
+        Arrange(_boost, from);
+        Arrange(_boostWait, from);
+        Arrange(Characters, from);
+        Arrange(Wins, from);
+        Array.Clear(_away);
+        Leader = _current = Array.IndexOf(from, host);
+        Changed?.Invoke(Array.ConvertAll(from, i => i < before && Array.IndexOf(order, i) >= 0 ? i : -1));
+
+        for (var i = 0; i < Count; i++)
+        {
+            if (order[i] < 0)
+            {
+                Arrive(i);
+            }
+        }
+
+        Switch(Leader);
+        Split.Restart();
+        _ram.Write(Effect1, PickSound);
+        _cpu.A = 0;
+        _cpu.Call(_code.Address("SwitchBank"));
+    }
+
+    private static void Arrange<T>(T[] of, int[] from)
+    {
+        var old = (T[])of.Clone();
+
+        for (var i = 0; i < of.Length; i++)
+        {
+            of[i] = old[from[i]];
+        }
+    }
+
+    /// <summary>Somebody new appears next to the leader, with a character nobody has yet if there is one.</summary>
+    private void Arrive(int player)
+    {
+        for (var place = 0; place < 4; place++)
+        {
+            var character = (4 - place) & 3;
+
+            if (Array.IndexOf(Characters, character, 0, player) < 0)
+            {
+                Characters[player] = character;
+                break;
+            }
+        }
+
+        Switch(Leader);
+        Store(Leader);
+        _state[Leader].CopyTo(_state[player], 0);
+        _current = player; // the game's RAM is a copy of the leader's now
+        _out[player] = _bubble[player] = false;
+        _held[player] = Pads[player];
+        Wins[player] = 0;
+        _ram.Write(Size, 0);
+        Become(Characters[player]);
+        _ram.Write(Palette + 2, MainColor(player));
+        _ram.Write(Health, 0x1F);
+        Store(player);
+        Join(player, Leader);
+        Put(player, HurtTimer, 0x60);
+        _arriving = Math.Max(_arriving, 30);
+    }
+
+    /// <summary>The last one goes on alone, once the game's own camera is where it would be then.</summary>
+    private void LeaveAlone()
+    {
+        Switch(Leader);
+        var middle = Math.Clamp(PlayerX(Leader) - 0x78, 0, Math.Max(0, WideLevel.LevelWidth(_ram) - 256));
+
+        if (_out[Leader] || Split.Active || !Quiet || (Wide && _ram.Read(InSubspaceOrJar) == 0 && _ram.Read(ScrollLock) == 0 && CameraX != middle))
+        {
+            return;
+        }
+
+        PlaceOnScreen();
+        End();
     }
 
     // --- Each player's part of the RAM ---------------------------------------
@@ -1171,7 +1359,7 @@ public sealed class Party
 
     private void AddMark(int player)
     {
-        if (!Alive(player) && !_bubble[player])
+        if (Count == 1 || (!Alive(player) && !_bubble[player]))
         {
             return;
         }
@@ -1547,19 +1735,24 @@ public sealed class Party
 
     /// <summary>
     /// The color of a character's clothes, or another one if an earlier player
-    /// has the same character.
+    /// has the same character. Everyone who needs another one gets their own.
     /// </summary>
     private byte MainColor(int player)
     {
         var own = _ram.Read(Palette + 2);
         var copies = 0;
 
-        for (var i = 0; i < player; i++)
+        if (Array.IndexOf(Characters, Characters[player], 0, player) < 0)
         {
-            copies += Characters[i] == Characters[player] ? 1 : 0;
+            return own;
         }
 
-        for (var i = 0; copies > 0 && i < SpareColors.Length; i++)
+        for (var i = 1; i <= player; i++)
+        {
+            copies += Array.IndexOf(Characters, Characters[i], 0, i) >= 0 ? 1 : 0;
+        }
+
+        for (var i = 0; i < SpareColors.Length; i++)
         {
             if (SpareColors[i] != own && --copies == 0)
             {
