@@ -1892,14 +1892,18 @@ public partial class MenuOverlay : Node2D
 
         foreach (var (place, ready) in _main.Choices)
         {
-            var at = corner + new Vector2(72 + (place * 32), 176 + (9 * below[place]++));
+            var row = below[place]++;
+            var at = corner + (_main.Party.Count <= 4 ? new Vector2(72 + (place * 32), 176 + (9 * row)) : new Vector2(72 + (place * 32) + (row / 2 % 2 * 16), 176 + (((row % 2) + (row / 4 * 2)) * 9)));
             var name = $"P{player + 1}";
 
             if (_main.ShowsStage)
             {
                 // Only three characters are on the stage of Advance, so this names them.
-                at = corner + new Vector2(24 + (player % 2 * 112), 221 + (player / 2 * 10));
+                var many = _main.Party.Count > 4;
+                var step = Math.Min(104, (int)ViewSize.X / 4);
+                at = many ? new Vector2(129 - (step * 2) + (player % 4 * step), 221 + (player / 4 * 10)) : corner + new Vector2(24 + (player % 2 * 112), 221 + (player / 2 * 10));
                 name += " " + Main.CharacterAt(place);
+                name = many && step < 90 ? name[..Math.Min(name.Length, (step / 8) - 1)] : name;
                 DrawRect(new Rect2(at - new Vector2(1, 1), new Vector2(_font.TextWidth(name) + 2, 9)), new Color(0, 0, 0, 0.7f));
             }
 

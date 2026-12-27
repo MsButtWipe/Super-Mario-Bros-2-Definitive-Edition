@@ -203,8 +203,9 @@ public sealed class DevTools
     {
         var (from, to, value) = Parse(text);
         var parts = value.Split('=');
-        _script.Add((from, _ => GameSettings.Tested["test " + parts[0]] = Convert.ToByte(parts[1], 16)));
-        _script.Add((to, _ => GameSettings.Tested["test " + parts[0]] = 0));
+        var device = parts[0] switch { "1" => GameSettings.Keyboard, "2" => GameSettings.SecondKeyboard, _ => "test " + parts[0] };
+        _script.Add((from, _ => GameSettings.Tested[device] = Convert.ToByte(parts[1], 16)));
+        _script.Add((to, _ => GameSettings.Tested[device] = 0));
     }
 
     private void AddPoke(string text)
