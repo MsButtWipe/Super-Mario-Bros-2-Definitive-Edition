@@ -203,7 +203,8 @@ All are off until they are turned on, under Moveset:
 
 * **Air Twirl** - its own button. A spinning jump, or a short rise in the air. Safe on
   spikes.
-* **Ground Pound** - Down in the air.
+* **Ground Pound** - Down in the air, or its own button on touch screens, where Down
+  then only crouches (Touch, Pound button).
 * **Wall Jump** - slide down a wall and jump off it.
 * **Dive** - its own button. A leap ahead that defeats enemies.
 * **Jump Buffer** - a jump pressed just before landing counts.

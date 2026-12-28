@@ -13,7 +13,7 @@ namespace Smb2Godot;
 public sealed class Moveset
 {
     /// <summary>What someone holds that the NES has no button for.</summary>
-    public const int TwirlButton = 1, DiveButton = 2;
+    public const int TwirlButton = 1, DiveButton = 2, PoundButton = 4, OnlyDown = 8;
 
     private const ushort State = 0x50, XVelocity = 0x3C, YVelocity = 0x46, InAir = 0x99, Ducking = 0x9A, Holding = 0x9C;
     private const ushort Direction = 0x9D, Pose = 0xC7, Pressed = 0xF5, Held = 0xF7, Collision = 0x5A, StateTimer = 0x82;
@@ -93,7 +93,10 @@ public sealed class Moveset
     private Mover Now => _movers[_party.Active ? _party.Current : 0];
 
     /// <summary>Races and challenges are about being fair.</summary>
-    private bool Can(string move) => _game.On("moveset/" + move) && _game.Kind is RunKind.Story or RunKind.Custom;
+    private bool Can(string move) => _game.On("moveset/" + move) && Allowed;
+
+    /// <summary>Races, marathons and battles are the same for everybody.</summary>
+    public bool Allowed => _game.Kind is RunKind.Story or RunKind.Custom;
 
     /// <summary>Players came or went, so everyone takes along what they were doing.</summary>
     public void Arrange(int[] from)
@@ -241,7 +244,9 @@ public sealed class Moveset
         var jump = (pressed & A) != 0;
         var twirl = (more & TwirlButton) != 0 && empty && Can("air_twirl");
         var dive = (more & DiveButton) != 0 && empty && Can("dive") && mover.CanDive;
-        var pound = (pressed & Down) != 0 && empty && Can("ground_pound");
+        
+        // Down in the air, or the button on the screen, which leaves Down free there.
+        var pound = empty && Can("ground_pound") && ((more & PoundButton) != 0 || ((pressed & Down) != 0 && (buttons & OnlyDown) == 0));
         var way = (held & Right) != 0 ? 1 : (held & Left) != 0 ? -1 : 0;
 
         if (!empty)
@@ -274,7 +279,7 @@ public sealed class Moveset
 
         switch (mover.Kind)
         {
-            case Kind.Slide: SlideDown(mover, way, jump, twirl, dive, (pressed & Down) != 0, grounded); break;
+            case Kind.Slide: SlideDown(mover, way, jump, twirl, dive, (pressed & Down) != 0, pound, grounded); break;
             case Kind.Dive: DiveOn(mover, jump, pound, grounded); break;
             case Kind.Pound: PoundDown(mover, jump, (pressed & Up) != 0, dive, grounded); break;
             default: Walk(mover, way, jump, twirl, dive, pound, grounded); break;
@@ -388,7 +393,7 @@ public sealed class Moveset
 
     // --- Wall jump -----------------------------------------------------------
 
-    private void SlideDown(Mover mover, int way, bool jump, bool twirl, bool dive, bool down, bool grounded)
+    private void SlideDown(Mover mover, int way, bool jump, bool twirl, bool dive, bool down, bool pound, bool grounded)
     {
         var ram = _game.Ram;
 
@@ -413,12 +418,12 @@ public sealed class Moveset
             return;
         }
 
-        if (down)
+        if (down || pound)
         {
             ram.Write(XVelocity, 0);
             Stop(mover);
 
-            if (Can("ground_pound"))
+            if (pound)
             {
                 StartPound(mover);
             }

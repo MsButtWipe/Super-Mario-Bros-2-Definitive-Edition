@@ -17,18 +17,22 @@ public partial class Touch : CanvasLayer
 
     // These names are also in the settings file, for buttons that were moved.
     private const string Pad = "dpad", Jump = "A", Run = "B", Pause = "pause", Chat = "chat", Back = "back";
-    private const string RunWalk = "run", Twirl = "spin", Diving = "dive", Blue = "blue", Orange = "orange", Aim = "aim"; // only there while their settings are on
-    private static readonly string[] All = { Pad, Jump, Run, Pause, Chat, RunWalk, Twirl, Diving, Blue, Orange, Aim };
+    private const string RunWalk = "run", Twirl = "spin", Diving = "dive", Pounding = "pound", Blue = "blue", Orange = "orange", Aim = "aim"; // only there while their settings are on
+    private static readonly string[] All = { Pad, Jump, Run, Pause, Chat, RunWalk, Twirl, Diving, Pounding, Blue, Orange, Aim };
 
-    /// <summary>What the finger on the Air Twirl button adds to what is held. No NES controller has it.</summary>
-    public const int TwirlBit = 0x100, DiveBit = 0x200;
+    /// <summary>
+    /// What the fingers on the buttons of the added moves add to what is held. No NES controller has them.
+    /// The last one says that Down comes from the D-pad here, which leaves the ground pound to its own button.
+    /// </summary>
+    public const int TwirlBit = 0x100, DiveBit = 0x200, PoundBit = 0x400, OnlyDownBit = 0x800;
 
-    // Small pictures made of squares: arrows for running, one that turns for twirling, and a portal
+    // Small pictures made of squares: arrows for running, one that turns for twirling, one that goes down for diving, one that hits the ground, and a portal
     private static readonly Dictionary<string, string[]> Pictures = new()
     {
         [RunWalk] = new[] { "X...X...", ".X...X..", "..X...X.", "...X...X", "..X...X.", ".X...X..", "X...X..." },
         [Twirl] = new[] { "..XXXX...", ".X....X..", "X......X.", "X.....XXX", "X......X.", "X........", ".X....X..", "..XXXX..." },
         [Diving] = new[] { "XX.......", "XXX......", ".XXX.....", "..XXX..X.", "...XXX.X.", "....XXXX.", ".....XXX.", "...XXXXX.", "........." },
+        [Pounding] = new[] { "...XXX...", "...XXX...", "...XXX...", ".XXXXXXX.", "..XXXXX..", "...XXX...", "....X....", ".........", "XXXXXXXXX" },
         [Blue] = new[] { ".XX.", "X..X", "X..X", "X..X", "X..X", "X..X", "X..X", ".XX." },
         [Orange] = new[] { ".XX.", "X..X", "X..X", "X..X", "X..X", "X..X", "X..X", ".XX." },
     };
@@ -166,6 +170,9 @@ public partial class Touch : CanvasLayer
     /// <summary>Whether there are portals to shoot now.</summary>
     public bool HasPortals { get; set; }
 
+    /// <summary>Whether the moves from the settings work in what is played.</summary>
+    public bool HasMoves { get; set; }
+
     /// <summary>Where the second stick points, from 0 to 1.</summary>
     public Vector2 AimStick => _fingers.ContainsValue(Aim) ? (_aim / (Radius(Aim) * 0.6f)).LimitLength() : Vector2.Zero;
 
@@ -173,11 +180,14 @@ public partial class Touch : CanvasLayer
     private bool IsUsed(string control) => control switch
     {
         RunWalk => Option("run_button") == 1,
-        Twirl => Settings["moveset/air_twirl"] == 1,
-        Diving => Settings["moveset/dive"] == 1,
+        Twirl => HasMove("air_twirl"),
+        Diving => HasMove("dive"),
+        Pounding => Option("pound_button") == 1 && HasMove("ground_pound"),
         Blue or Orange or Aim => HasPortals || ((Editing || _scene.Preview) && Settings["modifiers/portal_gun"] == 1),
         _ => true,
     };
+
+    private bool HasMove(string move) => Settings["moveset/" + move] == 1 && (Editing || _scene.Preview || HasMoves);
 
     private int Option(string key) => Settings["touch/" + key];
 
@@ -254,7 +264,7 @@ public partial class Touch : CanvasLayer
         Aim => 24 * ScaleOf(control),
         Twirl => 14 * ScaleOf(control),
         Blue or Orange or Diving => 12 * ScaleOf(control),
-        RunWalk => 11 * ScaleOf(control),
+        RunWalk or Pounding => 11 * ScaleOf(control),
         _ => 9 * ScaleOf(control),
     };
 
@@ -284,6 +294,7 @@ public partial class Touch : CanvasLayer
             RunWalk => new Vector2(area.X - 8 - (60 * size), area.Y - 14 - (56 * size)),
             Twirl => new Vector2(area.X - 8 - (18 * size), area.Y - 34 - (56 * size)),
             Diving => new Vector2(area.X - 8 - (90 * size), area.Y - 14 - (12 * size)),
+            Pounding => new Vector2(area.X - 8 - (24 * size), area.Y - 2 - (12 * size)), // right under the jump button
             Aim => new Vector2(area.X - 10 - (24 * size), area.Y - 34 - (96 * size)),
             Blue => new Vector2(area.X - 8 - (92 * size), area.Y - 14 - (40 * size)),
             Orange => new Vector2(area.X - 8 - (87 * size), area.Y - 14 - (65 * size)),
@@ -295,7 +306,15 @@ public partial class Touch : CanvasLayer
         at.X = mirrored ? area.X - at.X : at.X;
 
         // Beside the camera, whichever side the control ended up on
-        at.X += at.X < area.X / 2 ? Insets.X : -Insets.Y;
+        var inset = at.X < area.X / 2 ? Insets.X : Insets.Y;
+        at.X += at.X < area.X / 2 ? inset : -inset;
+
+        // These would land on the time or the score, so they go below them.
+        if (control is Pause or Chat && inset > 0 && !Settings.Moved.ContainsKey(control))
+        {
+            at.Y = Math.Max(at.Y, 34 + Radius(control));
+        }
+
         return Inside(at, control);
     }
 
@@ -343,7 +362,7 @@ public partial class Touch : CanvasLayer
                 });
             }
 
-            return All.Where(c => c switch { Pause => HasPause, Chat => _scene.Chat, _ => IsUsed(c) && Option("show") != 0 && !(_scene.Choosing && Option("menus") == 0) && !(c is RunWalk or Twirl or Diving or Blue or Orange or Aim && !_scene.InLevel) });
+            return All.Where(c => c switch { Pause => HasPause, Chat => _scene.Chat, _ => IsUsed(c) && Option("show") != 0 && !(_scene.Choosing && Option("menus") == 0) && !(c is RunWalk or Twirl or Diving or Pounding or Blue or Orange or Aim && !_scene.InLevel) });
         }
     }
 
@@ -489,7 +508,7 @@ public partial class Touch : CanvasLayer
 
             case Aim: _aim = point - Center(Aim); break;
             case RunWalk: _runs = !_runs; break;
-            case Twirl or Diving: Refresh(); break;
+            case Twirl or Diving or Pounding: Refresh(); break;
             case Blue or Orange when _scene.InLevel: Shot?.Invoke(control == Blue ? 0 : 1, null); break;
             case Back: WentBack?.Invoke(); break;
             case Pause when !_scene.InMenu: Paused?.Invoke(); break;
@@ -556,6 +575,12 @@ public partial class Touch : CanvasLayer
     private void Refresh()
     {
         Held = _way | (_fingers.ContainsValue(Jump) ? 0x80 : 0) | (_fingers.ContainsValue(Run) ? 0x40 : 0) | (_fingers.ContainsValue(Twirl) ? TwirlBit : 0) | (_fingers.ContainsValue(Diving) ? DiveBit : 0);
+
+        if (_scene.InLevel && !_scene.InMenu && IsUsed(Pounding))
+        {
+            Held |= (_way & 4) != 0 ? OnlyDownBit : 0;
+            Held |= _fingers.ContainsValue(Pounding) ? PoundBit | 4 : 0; // on the ground it crouches, like Down
+        }
     }
 
     // --- Moving the buttons --------------------------------------------------
@@ -653,7 +678,7 @@ public partial class Touch : CanvasLayer
                 continue;
             }
 
-            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && Option("run_button") == 0 && _runs) || (control == RunWalk && _runs != (Option("run") == RunAlways)));
+            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && Option("run_button") == 0 && _runs) || (control == RunWalk && (Editing || _runs != (Option("run") == RunAlways))));
             _pad.DrawCircle(at, radius, on ? heldFill : fill);
             _pad.DrawArc(at, radius, 0, MathF.Tau, 32, line, 1);
             var size = ScaleOf(control);
@@ -678,7 +703,7 @@ public partial class Touch : CanvasLayer
                     _pad.DrawCircle(at + (held ? _aim.LimitLength(radius * 0.6f) : Vector2.Zero), 10 * size, held ? heldFill : mark);
                     break;
 
-                case RunWalk or Twirl or Diving or Blue or Orange:
+                case RunWalk or Twirl or Diving or Pounding or Blue or Orange:
                     var rows = Pictures[control];
                     var dot = 1.5f * size;
                     var start = at - (new Vector2(rows[0].Length, rows.Length) * dot / 2);

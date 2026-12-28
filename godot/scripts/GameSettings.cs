@@ -78,6 +78,7 @@ public sealed class GameSettings
         ("touch", "swap", 0, 1),
         ("touch", "run", 0, 2),
         ("touch", "run_button", 0, 1),
+        ("touch", "pound_button", 1, 1),
         ("touch", "jump_area", 0, 1),
         ("touch", "slide", 1, 1),
         ("touch", "diagonals", 1, 2),
@@ -357,9 +358,10 @@ public sealed class GameSettings
     }
 
     /// <summary>The same for who plays alone, on any device.</summary>
-    public int ReadMoves() => (IsPressed("air_twirl") ? Moveset.TwirlButton : 0) | (IsPressed("dive") ? Moveset.DiveButton : 0);
+    public int ReadMoves() => (IsPressed("air_twirl") ? Moveset.TwirlButton : 0) | (IsPressed("dive") ? Moveset.DiveButton : 0) | MovesOf(Touch.Held);
 
-    private static int MovesOf(int held) => ((held & Touch.TwirlBit) != 0 ? Moveset.TwirlButton : 0) | ((held & Touch.DiveBit) != 0 ? Moveset.DiveButton : 0);
+    private static int MovesOf(int held) => ((held & Touch.TwirlBit) != 0 ? Moveset.TwirlButton : 0) | ((held & Touch.DiveBit) != 0 ? Moveset.DiveButton : 0)
+        | ((held & Touch.PoundBit) != 0 ? Moveset.PoundButton : 0) | ((held & Touch.OnlyDownBit) != 0 ? Moveset.OnlyDown : 0);
 
     private int ReadSet(string device, bool shared)
     {

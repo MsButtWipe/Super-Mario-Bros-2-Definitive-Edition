@@ -878,7 +878,7 @@ public partial class MenuOverlay : Node2D
             "MOVESET" => new List<MenuItem>
             {
                 Choice("AIR TWIRL", "moveset/air_twirl", "A SPINNING JUMP, SAFE ON SPIKES", OnOff),
-                Choice("GROUND POUND", "moveset/ground_pound", "DOWN IN THE AIR", OnOff),
+                Choice("GROUND POUND", "moveset/ground_pound", Touch.Wanted && _settings["touch/pound_button"] == 1 ? "ITS OWN BUTTON IN THE AIR" : "DOWN IN THE AIR", OnOff),
                 Choice("WALL JUMP", "moveset/wall_jump", "SLIDE DOWN WALLS AND JUMP OFF", OnOff),
                 Choice("DIVE", "moveset/dive", "LEAP AHEAD THROUGH ENEMIES", OnOff),
                 Choice("JUMP BUFFER", "moveset/jump_buffer", "PRESS JUMP JUST BEFORE LANDING", OnOff),
@@ -932,6 +932,7 @@ public partial class MenuOverlay : Node2D
                 Choice("SWAP A AND B", "touch/swap", "", OnOff),
                 Choice("RUN", "touch/run", "B STILL THROWS", new[] { "HOLD", "TAP ON OR OFF", "ALWAYS" }),
                 Choice("RUN/WALK BUTTON", "touch/run_button", "ITS OWN BUTTON FOR RUNNING", OnOff),
+                Choice("POUND BUTTON", "touch/pound_button", "ITS OWN BUTTON TO GROUND POUND", OnOff),
                 Choice("JUMP BY TAPPING", "touch/jump_area", "OR HALF OF THE SCREEN", new[] { "THE BUTTON", "HALF THE SCREEN" }),
                 Choice("SLIDE A TO B", "touch/slide", "WITHOUT LIFTING YOUR THUMB", OnOff),
                 Choice("DIAGONALS", "touch/diagonals", "TWO DIRECTIONS AT ONCE", new[] { "OFF", "NORMAL", "EASY" }),
