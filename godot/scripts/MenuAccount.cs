@@ -49,26 +49,12 @@ public partial class MenuOverlay
         }
     }
 
-    private MenuItem FileRow()
-    {
-        void Next(int direction)
-        {
-            if (!Account.Busy)
-            {
-                _main.SelectSlot(Wrap(Saves.Slot - 1 + direction, Progress.Slots) + 1);
-            }
-        }
-
-        return new MenuItem { Label = $"< FILE {Saves.Slot} - {Progress.Describe(Saves.Slot)} >", Adjust = Next, Activate = () => Next(1) };
-    }
-
     private List<MenuItem> AccountItems()
     {
         if (!Account.SignedIn)
         {
             return new List<MenuItem>
             {
-                FileRow(),
                 Item("LOG IN", () => OpenForm(Form.LogIn)),
                 Item("CREATE ACCOUNT", () => OpenForm(Form.SignUp)),
                 Item("FORGOT PASSWORD", () => OpenForm(Form.Recover)),
@@ -88,7 +74,6 @@ public partial class MenuOverlay
 
         return new List<MenuItem>
         {
-            FileRow(),
             Item("SYNC NOW", () => _ = Account.Sync()),
             Item("OTHER DEVICES", OpenDevices),
             Item("WHAT TO SAVE", () => GoTo(Page.Saves)),
@@ -269,7 +254,7 @@ public partial class MenuOverlay
         "no_password" => "ENTER YOUR PASSWORD.",
         "short_password" => "PASSWORDS NEED AT\nLEAST 8 CHARACTERS.",
         "repeat" => "THE TWO PASSWORDS\nARE DIFFERENT.",
-        "too_large" => "THIS FILE IS TOO BIG\nTO STORE ONLINE.",
+        "too_large" => "YOUR SAVES ARE TOO BIG\nTO STORE ONLINE.",
         "damaged_save" => "THE ONLINE SAVE COULDN'T BE\nREAD. NOTHING WAS CHANGED.",
         "network" => "THIS NETWORK CAN'T BE USED.\nCHECK YOUR WI-FI, THEN\nTRY AGAIN.",
         "damaged" => "THE COPY ARRIVED DAMAGED.\nTRY AGAIN.",
@@ -333,7 +318,7 @@ public partial class MenuOverlay
                 var note = _waiting || Account.Busy ? "PLEASE WAIT..."
                     : Account.Conflict ? "THIS DEVICE AND YOUR\nACCOUNT BOTH HAVE NEW\nPROGRESS. WHICH ONE DO\nYOU WANT TO KEEP?"
                     : Account.LastError != "" ? ErrorText(Account.LastError)
-                    : !Account.SignedIn ? "ONE ACCOUNT FOR EVERY\nDEFINITIVE EDITION GAME.\nIT KEEPS THIS FILE'S\nPROGRESS ONLINE."
+                    : !Account.SignedIn ? "ONE ACCOUNT FOR EVERY\nDEFINITIVE EDITION GAME.\nIT KEEPS THIS PROFILE'S\nPROGRESS ONLINE."
                     : Account.SyncedAt is { } time ? "SYNCED " + time.ToString("yyyy-MM-dd HH:mm") : "NOT SYNCED YET";
                 DrawLines(note, 172, Account.LastError != "" && !Account.Busy ? warning : DimColor);
                 break;

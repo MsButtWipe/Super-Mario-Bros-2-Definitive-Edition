@@ -13,9 +13,9 @@ using System.Threading.Tasks;
 namespace Smb2Godot;
 
 /// <summary>
-/// Butt Wipe Accounts, shared by every Definitive Edition game. Each save file
-/// can be signed in to an account of its own, which keeps a copy of
-/// everything in that file. See BUTT_WIPE_ACCOUNTS.md for the rules.
+/// Butt Wipe Accounts, shared by every Definitive Edition game. Each profile
+/// can be signed in to an account of its own, which keeps a copy of all its
+/// save files. See BUTT_WIPE_ACCOUNTS.md for the rules.
 /// </summary>
 public sealed class Accounts
 {
@@ -48,8 +48,9 @@ public sealed class Accounts
         Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 4_000_000,
     };
 
-    // Only files this game writes, and only inside the save file's own folder.
-    private static readonly Regex SafeName = new(@"\A([a-z_]{1,32}\.sav|" + Progress.Recordings + @"/[1-7]-[1-3]w?\.json)\z");
+    // Only files this game writes, and only inside the folder of the save files.
+    private static readonly Regex SafeName = new(@"\A(cloud\.sav|settings\.sav|mods\.sav|slot_[1-3]/([a-z_]{1,32}\.sav|" + Progress.Recordings + @"/[1-7]-[1-3]w?\.json))\z");
+    private const int OldFormat = 1, Format = 3; // the first one had a single save file, as if it was the only one
 
     private readonly Progress _progress;
     private readonly string _server;
@@ -100,6 +101,19 @@ public sealed class Accounts
         }
     }
 
+    /// <summary>The name of the account that a sign-in belongs to.</summary>
+    internal static string NameIn(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(text, SaveJson.Default.Session) is { Token.Length: > 0 } session ? session.Username : "";
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
+
     internal bool IsOwnAddress(string url) => url.StartsWith(_server + "/", StringComparison.Ordinal);
 
     internal Task<(JsonElement Answer, string Error)> Ask(HttpMethod method, string path) => Request(method, path, method == HttpMethod.Get ? null : new(), false);
@@ -120,9 +134,9 @@ public sealed class Accounts
         }
     }
 
-    // --- The sign-in, kept with the save file --------------------------------
+    // --- The sign-in, kept with the save files -------------------------------
 
-    /// <summary>Another save file was chosen, with a sign-in of its own.</summary>
+    /// <summary>Another profile was chosen, with a sign-in of its own.</summary>
     public void LoadSession()
     {
         try
@@ -146,7 +160,7 @@ public sealed class Accounts
     {
         _session = new();
         _conflict = null;
-        var file = Path.Combine(_progress.Folder, SessionFile);
+        var file = Path.Combine(Progress.AllFolder, SessionFile);
 
         if (File.Exists(file))
         {
@@ -244,7 +258,7 @@ public sealed class Accounts
             var revision = Number(remote, "revision");
             var data = Text(remote, "data");
             var (localData, localHash) = Pack();
-            var localIsNew = localHash != _session.Synced && (!Progress.IsEmpty(_progress.Slot) || _session.Revision > 0);
+            var localIsNew = localHash != _session.Synced && (Enumerable.Range(1, Progress.Slots).Any(slot => !Progress.IsEmpty(slot)) || _session.Revision > 0);
             var remoteIsNew = revision > 0 && revision != _session.Revision;
 
             var (ours, theirs) = (MajorOf(localData), MajorOf(data));
@@ -357,20 +371,20 @@ public sealed class Accounts
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var choices = _progress.ReadFile(CloudSaves.ChoicesFile);
 
-        if (Directory.Exists(_progress.Folder))
+        if (Directory.Exists(Progress.AllFolder))
         {
-            foreach (var file in Directory.GetFiles(_progress.Folder, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.GetFiles(Progress.AllFolder, "*", SearchOption.AllDirectories))
             {
-                var name = Path.GetRelativePath(_progress.Folder, file).Replace('\\', '/');
+                var name = Path.GetRelativePath(Progress.AllFolder, file).Replace('\\', '/');
 
-                if (SafeName.IsMatch(name) && CloudSaves.IsKept(name, choices))
+                if (SafeName.IsMatch(name) && CloudSaves.IsKept(InSlot(name), choices))
                 {
                     files[name] = File.ReadAllText(file);
                 }
             }
         }
 
-        var text = JsonSerializer.Serialize(new PackedFiles(1, files), SaveJson.Default.PackedFiles);
+        var text = JsonSerializer.Serialize(new PackedFiles(Format, files), SaveJson.Default.PackedFiles);
         var data = new MemoryStream();
 
         using (var zip = new GZipStream(data, CompressionLevel.SmallestSize))
@@ -381,24 +395,39 @@ public sealed class Accounts
         return (Convert.ToBase64String(data.ToArray()), Hash(text));
     }
 
+    /// <summary>What a file is called inside the folder of its save file.</summary>
+    private static string InSlot(string name) => name.StartsWith("slot_", StringComparison.Ordinal) ? name[(name.IndexOf('/') + 1)..] : name;
+
+    /// <summary>What was packed, or null if it can't be read.</summary>
+    private Dictionary<string, string> FilesIn(string data)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(UnpackText(data) ?? "");
+            var format = json.RootElement.GetProperty("format").GetInt32();
+
+            if (format is not (OldFormat or Format))
+            {
+                return null;
+            }
+
+            var files = json.RootElement.GetProperty("files").EnumerateObject()
+                .ToDictionary(f => format == Format || CloudSaves.IsMinor(f.Name) ? f.Name : $"slot_{_progress.Slot}/{f.Name}", f => f.Value.GetString());
+            return files.Count > 0 && files.Keys.All(name => SafeName.IsMatch(name)) ? files : null;
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string HashOf(string data) => Hash(UnpackText(data) ?? "");
 
     // What says how far someone got
-    private static string MajorOf(string data)
-    {
-        try
-        {
-            using var json = JsonDocument.Parse(UnpackText(data) ?? "");
-            return Hash(string.Join('\n', json.RootElement.GetProperty("files").EnumerateObject().Where(f => !CloudSaves.IsMinor(f.Name))
-                .OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => f.Name + "\n" + f.Value.GetString())));
-        }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-        {
-            return "";
-        }
-    }
+    private string MajorOf(string data) => FilesIn(data) is { } files
+        ? Hash(string.Join('\n', files.Where(f => !CloudSaves.IsMinor(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "\n" + f.Value))) : "";
 
     private static string UnpackText(string data)
     {
@@ -415,43 +444,17 @@ public sealed class Accounts
         }
     }
 
-    /// <summary>Replaces the save file. What was there is kept in "backup_slot_N" until the next time.</summary>
+    /// <summary>Replaces the save files. What was there is kept in "backup_saves" until the next time.</summary>
     private bool Unpack(string data)
     {
-        var files = new Dictionary<string, string>();
-
-        try
-        {
-            using var json = JsonDocument.Parse(UnpackText(data) ?? "");
-
-            if (json.RootElement.GetProperty("format").GetInt32() != 1)
-            {
-                return false;
-            }
-
-            foreach (var file in json.RootElement.GetProperty("files").EnumerateObject())
-            {
-                if (!SafeName.IsMatch(file.Name))
-                {
-                    return false;
-                }
-
-                files[file.Name] = file.Value.GetString();
-            }
-        }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-        {
-            return false;
-        }
-
-        if (files.Count == 0)
+        if (FilesIn(data) is not { } files)
         {
             return false;
         }
 
         try
         {
-            var folder = _progress.Folder;
+            var folder = Progress.AllFolder;
             var backup = Path.Combine(Path.GetDirectoryName(folder)!, "backup_" + Path.GetFileName(folder));
 
             if (Directory.Exists(folder))
@@ -471,7 +474,7 @@ public sealed class Accounts
                 {
                     var name = Path.GetRelativePath(backup, file).Replace('\\', '/');
 
-                    if (SafeName.IsMatch(name) && !files.ContainsKey(name) && !CloudSaves.IsKept(name, choices))
+                    if (SafeName.IsMatch(name) && !files.ContainsKey(name) && !CloudSaves.IsKept(InSlot(name), choices))
                     {
                         files[name] = File.ReadAllText(file);
                     }
@@ -484,7 +487,9 @@ public sealed class Accounts
 
             foreach (var (name, text) in files)
             {
-                _progress.WriteFile(name, text);
+                var path = Path.Combine(folder, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, text);
             }
 
             return true;

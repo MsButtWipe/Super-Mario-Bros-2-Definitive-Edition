@@ -16,7 +16,7 @@ public partial class Main : Node2D
     private const double NesFrameTime = 1.0 / 60.0988;
     public static readonly string UserRom = DataFolder.At("smb2.nes");
     private const ulong LoadingTime = 12000; // microseconds in one frame
-    private static readonly string PackFolder = DataFolder.At("resource_packs");
+    private static string PackFolder => Profiles.At("resource_packs");
 
     // SMB2 work RAM
     private const ushort PlayerScreenY = 0x042B;
@@ -181,10 +181,11 @@ public partial class Main : Node2D
         MoveChild(_look, 0); // under the menu and the numbers
 
         _originalRom = FindRom();
+        Profiles.MoveOldAccounts(_settings.SaveSlot);
         _progress = new Progress(_settings.SaveSlot);
         _accounts = new Accounts(_progress, _dev.AccountServer) { CanReplace = () => _console != null && _screen == GameScreen.Title && _menu.IsOpen };
         ImportTransfer.IsPlayable = IsPlayable;
-        _transfer = new ImportTransfer(_accounts, _originalRom, PackDirectory, _dev.DriveServer, _dev.AccountServer != null);
+        _transfer = new ImportTransfer(_accounts, _originalRom, () => PackDirectory, _dev.DriveServer, _dev.AccountServer != null);
         _nearby = new NearbyCopy { Loopback = _dev.Loopback };
         AddChild(_nearby);
 
@@ -431,7 +432,28 @@ public partial class Main : Node2D
         _progress.Select(slot);
         _settings.SaveSlot = slot;
         _settings.Save();
+    }
+
+    public bool CanChangeProfile => !_accounts.Busy && !_transfer.Busy && !_online.Active;
+
+    /// <summary>Everything that belongs to a player is another one's from here on.</summary>
+    public bool ChooseProfile(int id)
+    {
+        _settings.Save();
+
+        if (!CanChangeProfile || !Profiles.Choose(id))
+        {
+            return false;
+        }
+
+        DirAccess.MakeDirRecursiveAbsolute(PackFolder);
+        _settings.LoadProfile();
+        Language.Use(_settings["game/lang"]);
+        _progress.Select(_settings.SaveSlot);
         _accounts.LoadSession();
+        _ = _transfer.KeepUp();
+        ReturnToTitle(MenuOverlay.Page.Title);
+        return true;
     }
 
     // --- The story of the title screen, from the Extras menu -----------------

@@ -16,7 +16,10 @@ public sealed class Progress
 {
     public const int Slots = 3;
     public const string Recordings = "marathon_recordings";
-    private static readonly string Root = DataFolder.At("saves");
+    private static string Root => Profiles.At("saves");
+
+    /// <summary>What the three save files of a profile have in common.</summary>
+    public static readonly string[] ForAll = { Accounts.SessionFile, CloudSaves.ChoicesFile, CloudSaves.SettingsFile, CloudSaves.ModsFile };
 
     private static readonly string[] Kinds = { "story", "challenge", "egg_hunt", "marathon", "achievements" };
 
@@ -40,7 +43,12 @@ public sealed class Progress
     }
 
     public static string FolderOf(int slot) => Path.Combine(ProjectSettings.GlobalizePath(Root), "slot_" + slot);
-    public string Folder => FolderOf(Slot);
+    private string Folder => FolderOf(Slot);
+
+    /// <summary>The folder with all save files of the profile in use.</summary>
+    public static string AllFolder => ProjectSettings.GlobalizePath(Root);
+
+    private string PathOf(string name) => Path.Combine(ForAll.Contains(name) ? AllFolder : Folder, name);
 
     public void Select(int slot)
     {
@@ -88,7 +96,7 @@ public sealed class Progress
     {
         try
         {
-            var path = Path.Combine(Folder, name);
+            var path = PathOf(name);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path + ".new", text);
             File.Move(path + ".new", path, true);
@@ -103,7 +111,7 @@ public sealed class Progress
     {
         try
         {
-            var path = Path.Combine(Folder, name);
+            var path = PathOf(name);
             return File.Exists(path) ? File.ReadAllText(path) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -142,7 +150,7 @@ public sealed class Progress
 
     // --- Looking at and deleting save files ----------------------------------
 
-    public static bool IsEmpty(int slot) => !Directory.Exists(FolderOf(slot)) || Directory.GetFiles(FolderOf(slot), "*.sav").All(f => CloudSaves.IsMinor(Path.GetFileName(f)));
+    public static bool IsEmpty(int slot) => !Directory.Exists(FolderOf(slot)) || Directory.GetFiles(FolderOf(slot), "*.sav").Length == 0;
 
     /// <summary>What to show for a file where one is chosen.</summary>
     public static string Describe(int slot)
@@ -190,7 +198,7 @@ public sealed class Progress
     {
         try
         {
-            var from = ProjectSettings.GlobalizePath(Root);
+            var from = AllFolder;
             var to = Path.Combine(DataFolder.Full("backups"), "saves-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(to);
 

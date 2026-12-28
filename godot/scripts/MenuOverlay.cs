@@ -15,7 +15,7 @@ public partial class MenuOverlay : Node2D
 {
     public enum Page
     {
-        Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Code, Text,
+        Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Code, Profiles, DeleteProfile, Text,
         Files, Modes, StoryMode, Marathon, RunType, Levels, Results,
         Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
@@ -303,6 +303,7 @@ public partial class MenuOverlay : Node2D
                     Item("PLAY GAME", OpenPlay),
                     Item("SETTINGS", () => GoTo(Page.Settings)),
                     Item(Mark("EXTRAS", Account.Conflict), () => GoTo(Page.Extras)),
+                    new MenuItem { Label = "PROFILE", Value = () => Profiles.NameOf(Profiles.Active), Letters = 16, Activate = () => GoTo(Page.Profiles) },
                 };
                 break;
 
@@ -423,6 +424,12 @@ public partial class MenuOverlay : Node2D
                 _selected = _erasing ? 0 : Saves.Slot - 1;
                 break;
 
+            case Page.Profiles:
+                _items = ProfileItems();
+                _selected = Array.IndexOf(Listed, Profiles.Active);
+                break;
+
+            case Page.DeleteProfile: _items = ProfileItems(); break;
             case Page.Modes: _items = ModeItems(); break;
             case Page.StoryMode:
                 _items = StoryItems();
@@ -470,6 +477,8 @@ public partial class MenuOverlay : Node2D
             Page.Connect => "ONLINE",
             Page.Counts => "LOCAL",
             Page.Code => "JOIN GAME",
+            Page.Profiles => "PROFILE",
+            Page.DeleteProfile => "DELETE PROFILE",
             Page.Files when page == Page.Online => "SAVE",
             Page.Online or Page.Wifi when page == Page.Connect => _overWifi ? "WI-FI/LAN" : "CODE",
             Page.Place => "PLAY GAME",
@@ -527,6 +536,8 @@ public partial class MenuOverlay : Node2D
             case Page.StoryMode when _local: GoTo(Page.Local); break;
             case Page.Modes: GoTo(Page.Files); break;
             case Page.Code: GoTo(Page.Online); break;
+            case Page.Profiles: GoTo(Page.Title); break;
+            case Page.DeleteProfile: GoTo(Page.Profiles); break;
             case Page.StoryMode or Page.Marathon: GoTo(Page.Modes); break;
             case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Modes); break;
             case Page.RunType: GoTo(_runLevel == null ? Page.Marathon : Page.Levels); break;
@@ -1661,9 +1672,9 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code => 50, Page.Files or Page.Modes or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Modes or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Join or Page.Players && _items.Count > 8 ? 11 : _page is Page.Players or Page.Title or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
+    private int ListSpacing => _page is Page.Join or Page.Players && _items.Count > 8 ? 11 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
     private int ListWidth => _page is Page.Online or Page.Wifi or Page.Code || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
 
     private Rect2 RowRect(int index)
@@ -2062,6 +2073,7 @@ public partial class MenuOverlay : Node2D
             case Page.Results: DrawResults(); break;
             case var _ when InAccount: DrawAccount(); break;
             case Page.Updates: DrawUpdates(); break;
+            case Page.Profiles or Page.DeleteProfile: DrawProfiles(); break;
 
             case Page.Credits:
                 DrawTextPage("CREDITS", Credits);

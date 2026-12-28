@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Smb2Godot;
 
 /// <summary>
-/// What a save file keeps in its account. The choice travels with the account,
+/// What a profile keeps in its account. The choice travels with the account,
 /// so every device follows the same one, and what isn't chosen stays on each
 /// device as it is.
 /// </summary>

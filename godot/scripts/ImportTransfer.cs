@@ -28,19 +28,24 @@ public sealed class ImportTransfer
 
     private readonly Accounts _accounts;
     private readonly byte[] _copy;
-    private readonly string _drive, _modFolder;
+    private readonly string _drive;
+    private readonly Func<string> _mods;
+    private string ModFolder => _mods();
     private readonly bool _test;
     private int _linkWait;
     private bool _working;
 
+    /// <summary>Something is on its way from or to the player's Google Drive.</summary>
+    public bool Busy => _working;
+
     /// <summary>What is wrong with a file that should be the game, or null.</summary>
     public static Func<byte[], bool> IsPlayable { get; set; } = _ => false;
 
-    public ImportTransfer(Accounts accounts, byte[] copy, string modFolder, string driveServer, bool test)
+    public ImportTransfer(Accounts accounts, byte[] copy, Func<string> mods, string driveServer, bool test)
     {
         _accounts = accounts;
         _copy = copy;
-        _modFolder = modFolder;
+        _mods = mods;
         _drive = (driveServer ?? "https://www.googleapis.com").TrimEnd('/');
         _test = test;
     }
@@ -54,14 +59,14 @@ public sealed class ImportTransfer
 
     private static byte[] ReadKey(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit) ? Convert.FromHexString(text) : Array.Empty<byte>();
 
-    /// <summary>The keys of every account that a save file on this device is signed in to.</summary>
+    /// <summary>The keys of every account that a profile on this device is signed in to.</summary>
     public static List<byte[]> AllKeys()
     {
         var keys = new List<byte[]>();
 
-        for (var slot = 1; slot <= Progress.Slots; slot++)
+        foreach (var id in Profiles.All)
         {
-            var path = Path.Combine(Progress.FolderOf(slot), Accounts.SessionFile);
+            var path = Path.Combine(Profiles.Full(id, "saves"), Accounts.SessionFile);
             var key = File.Exists(path) ? ReadKey(Accounts.SessionIn(File.ReadAllText(path))) : Array.Empty<byte>();
 
             if (key.Length > 0 && !keys.Any(k => k.SequenceEqual(key)))
@@ -324,8 +329,8 @@ public sealed class ImportTransfer
     private static readonly System.Text.RegularExpressions.Regex Mod = new(@"\A(?!\.)[^/\\:*?""<>|\x00-\x1f]{1,80}(\.(ips|bps)|(?<![ .])/(?!\.)[^/\\:*?""<>|\x00-\x1f]{1,80}\.(png|json|txt))\z",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    private IEnumerable<string> ModFiles() => FolderPack.List(_modFolder)
-        .SelectMany(m => Directory.Exists(Path.Combine(_modFolder, m)) ? Directory.GetFiles(Path.Combine(_modFolder, m)).Select(f => m + "/" + Path.GetFileName(f)) : new[] { m })
+    private IEnumerable<string> ModFiles() => FolderPack.List(ModFolder)
+        .SelectMany(m => Directory.Exists(Path.Combine(ModFolder, m)) ? Directory.GetFiles(Path.Combine(ModFolder, m)).Select(f => m + "/" + Path.GetFileName(f)) : new[] { m })
         .Where(f => Mod.IsMatch(f));
 
     private byte[] PackMods()
@@ -336,7 +341,7 @@ public sealed class ImportTransfer
         {
             foreach (var file in ModFiles())
             {
-                zip.CreateEntryFromFile(Path.Combine(_modFolder, file), file);
+                zip.CreateEntryFromFile(Path.Combine(ModFolder, file), file);
             }
         }
 
@@ -357,7 +362,7 @@ public sealed class ImportTransfer
             }
 
             var mod = entry.FullName.Split('/')[0];
-            var place = Path.Combine(_modFolder, mod);
+            var place = Path.Combine(ModFolder, mod);
 
             if (!added.Contains(mod) && !here.Contains(mod))
             {
@@ -366,7 +371,7 @@ public sealed class ImportTransfer
 
             if (added.Contains(mod))
             {
-                var path = Path.Combine(_modFolder, entry.FullName);
+                var path = Path.Combine(ModFolder, entry.FullName);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 entry.ExtractToFile(path, true);
             }

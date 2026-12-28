@@ -12,7 +12,7 @@ namespace Smb2Godot;
 /// </summary>
 public sealed class GameSettings
 {
-    private static readonly string Path = DataFolder.At("settings.cfg");
+    private static string Path => Profiles.At("settings.cfg");
     private const int Version = 5;
 
     public static readonly Vector2I[] Sizes = { new(256, 240), new(426, 240), new(256, 240) };
@@ -712,6 +712,19 @@ public sealed class GameSettings
         }
 
         Saved?.Invoke();
+    }
+
+    /// <summary>Everything of another profile. The window stays as it is.</summary>
+    public void LoadProfile()
+    {
+        var window = WindowSize;
+        ResetValues();
+        ResourcePacks.Clear();
+        SaveSlot = 1;
+        Load();
+        WindowSize = window;
+        ApplyWindow();
+        Apply();
     }
 
     public void Load()
