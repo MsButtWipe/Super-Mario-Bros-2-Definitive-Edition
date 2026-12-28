@@ -80,6 +80,7 @@ public partial class MenuOverlay : Node2D
         "ORIGINAL GAME", "NINTENDO", "",
         "DISASSEMBLY", "XKEEPER", "",
         "NES CORE", "NESCAFE", "",
+        "BLUE TOAD AND TOADETTE", "GLACIALSIREN484", "",
         "PORTAL GUN", "MARI0 BY STABYOURSELF", "",
         "ONLINE ROOMS", "WEBRTC NATIVE", "LIBDATACHANNEL",
     };
@@ -839,6 +840,8 @@ public partial class MenuOverlay : Node2D
                 Choice("TEXT SHADOWS", "visuals/text_shadows", "", OnOff),
                 Choice("VISIBLE TIMERS", "visuals/visible_timers", "HOW LONG STARS LAST", OnOff),
                 StyleChoice("GAME STYLE", "visuals/style", "WHICH VERSION IT LOOKS LIKE"),
+                Choice("TOAD", "visuals/toad", "THE COLOUR OF HIS SPOTS", new[] { "NORMAL", "BLUE" }),
+                Choice("PRINCESS", "visuals/princess", "TOADETTE CAN TAKE HER PLACE", new[] { "PEACH", "TOADETTE" }),
                 Choice("BACKGROUNDS", () => GameSettings.BackgroundKeys[_settings.VisualStyle], "EACH GAME STYLE HAS ITS OWN", OnOff),
                 Choice("PARALLAX", "visuals/parallax_style", "HOW BACKGROUNDS MOVE", new[] { "NONE", "BASIC", "DETAILED" }),
                 Choice("HUD STYLE", "visuals/modern_hud", "OF EXTRA HUD AND THE CLOCKS", new[] { "CLASSIC", "MODERN" }),
@@ -2177,11 +2180,12 @@ public partial class MenuOverlay : Node2D
 
         // What comes first in each group is its heading.
         var y = RowsY + 4;
+        var (line, gap) = lines.Length > 17 ? (9, 4) : (10, 6);
 
         for (var i = 0; i < lines.Length; i++)
         {
             DrawCentered(lines[i], y, i > 0 && lines[i - 1] == "" ? DimColor : TextColor);
-            y += lines[i] == "" ? 6 : 10;
+            y += lines[i] == "" ? gap : line;
         }
     }
 

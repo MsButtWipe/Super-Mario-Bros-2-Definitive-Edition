@@ -563,6 +563,42 @@ public sealed partial class WideRenderer
         }
 
         _curtains.Draw(_row, _width, NesLeft);
+
+        foreach (var character in Skins.Figures)
+        {
+            DrawFigure(character);
+        }
+    }
+
+    /// <summary>A character who can be chosen, with another look than in the game.</summary>
+    private void DrawFigure(int character)
+    {
+        if (Skins.Of(character) < 0)
+        {
+            return;
+        }
+
+        var left = NesLeft + Skins.FigureLeft(character);
+        var lit = false;
+
+        for (var y = Skins.FigureTop; y < Skins.FigureBottom; y++)
+        {
+            for (var x = left; x < left + Skins.FigureWidth; x++)
+            {
+                lit |= (_row[(y * _width) + x] & 0x3F) is 0x30 or 0x27 or 0x25 or 0x36 or 0x06;
+                _row[(y * _width) + x] = 0x0F;
+            }
+        }
+
+        for (var i = 0; i < Skins.Size * Skins.Size; i++)
+        {
+            var color = Skins.NesFigure(character, lit, i);
+
+            if (color >= 0)
+            {
+                _row[((Skins.FigureTop + (i / Skins.Size)) * _width) + left - ((Skins.Size - Skins.FigureWidth) / 2) + (i % Skins.Size)] = (byte)color;
+            }
+        }
     }
 
     private bool _wasWide;
@@ -691,6 +727,11 @@ public sealed partial class WideRenderer
 
         for (var order = 0; order < 64; order++)
         {
+            if (order == 8 && ppu.FrameLook is { } look)
+            {
+                DrawLook(look, extra != null);
+            }
+
             var i = Nescafe.Ppu.SpriteAt(order, ppu.FrameEyes);
             var left = ppu.FrameOamX[i];
             var top = oam[i * 4] + 1;
@@ -734,6 +775,39 @@ public sealed partial class WideRenderer
                     {
                         var shown = _console.Ppu.FramePalette[0x10 | ((flags & 3) * 4) | color];
                         _row[at] = (ppu.FrameOamTag[i] & 0xC000) == CpuMemory.GreyTag ? CpuMemory.Grey(shown) : shown;
+                        _content[at] |= Shown;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The player with another look, in the place of their sprites.</summary>
+    private void DrawLook(in ExtraSprite look, bool whole)
+    {
+        for (var y = 0; y < look.Height; y++)
+        {
+            for (var x = 0; x < look.Width; x++)
+            {
+                var across = NesLeft + look.X + x;
+                var line = look.Y + 1 + y + look.Lift + _down;
+
+                if (across < 0 || across >= _width || line is < 0 or >= 240 || (!whole && look.X + x is >= 0 and < 256))
+                {
+                    continue;
+                }
+
+                var color = _console.Ppu.ExtraPixel(look, x, y, true);
+                var at = (line * _width) + across;
+                var content = _content[at];
+
+                if (color >= 0)
+                {
+                    _content[at] |= Taken;
+
+                    if ((content & Taken) == 0 && ((look.Flags & 0x20) == 0 || (content & Solid) == 0))
+                    {
+                        _row[at] = (byte)color;
                         _content[at] |= Shown;
                     }
                 }

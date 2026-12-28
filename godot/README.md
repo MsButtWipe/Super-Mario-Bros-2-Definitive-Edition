@@ -158,7 +158,8 @@ while playing.
   On Android, Hide phone bars takes the place of mode.
 * **Audio** - volumes, menu sounds and music, audio when not focused, the version
   music and sound effects are from, voices.
-* **Visuals** - the "Definitive" sign below the logo, game style (Classic, All-Stars or Advance), text shadows, colours, scanlines, sprite flicker, flashes, shaking,
+* **Visuals** - the "Definitive" sign below the logo, game style (Classic, All-Stars or Advance), a
+  blue Toad, Toadette in the place of the Princess, text shadows, colours, scanlines, sprite flicker, flashes, shaking,
   level timer, extra HUD, visible timers, shown buttons.
 * **Resource Packs** - see Mods.
 * **Gameplay** - fast forward, fast loading, slowdown, short cards, skip bonus
@@ -209,7 +210,8 @@ All are off until they are turned on, under Moveset:
 * **Coyote Time** - so does one just after an edge.
 
 `Moveset.cs` has the moves. `moves/` has their pictures: a sheet for each Game Style, with
-two rows for each character (big and small). `MoveArt.cs` cuts them out.
+two rows for each character (big and small). `MoveArt.cs` cuts them out. `skins/` has the
+blue Toad and Toadette the same way, with every pose of the game, and `Skins.cs` shows them.
 
 ### Modifiers
 
@@ -509,13 +511,14 @@ godot/
 ## Not done yet
 
 * Leaderboards.
-* Playing in a browser. Godot can't export C# games to the web yet:
-  https://github.com/godotengine/godot/pull/106125
 * Save states.
 
 ## Licensing and legal notes
 
 * Nescafe is MIT licensed - see `scripts/nes/LICENSE.nescafe.txt`.
+* The blue Toad and Toadette are by GlacialSiren484, free to use with credit. Their added
+  moves and the pictures for the stage of Advance are made from the same sprites and those of
+  the game.
 * The portal gun's pictures and rules come from mari0 by Maurice Guégan (Stabyourself), MIT
   licensed - see `portal/LICENSE.txt`.
 * The library for online rooms and what it is made of have their licenses in

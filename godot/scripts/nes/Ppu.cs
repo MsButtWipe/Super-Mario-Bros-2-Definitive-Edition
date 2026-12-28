@@ -209,6 +209,7 @@ namespace Nescafe
             _startFineX = x;
 
             (FrameEyes, _startEyes) = (_startEyes, _eyes);
+            (FrameLook, _startLook) = (_startLook, _look);
             (FrameDoorCloses, _startDoorCloses) = (_startDoorCloses, _doorCloses);
             Array.Copy(_startOam, FrameOam, 256);
             Array.Copy(_startOamX, FrameOamX, 64);
@@ -591,7 +592,8 @@ namespace Nescafe
         void DrawSpriteLine()
         {
             _lineKnown = true;
-            _lineEmpty = _flagShowSprites == 0 || _numSprites == 0;
+            bool look = _look is ExtraSprite its && Scanline - 1 >= its.Y && Scanline - 1 < its.Y + its.Height;
+            _lineEmpty = _flagShowSprites == 0 || (_numSprites == 0 && !look);
             if (_lineEmpty) return;
 
             Array.Clear(_lineFlags, 0, 256);
@@ -599,6 +601,12 @@ namespace Nescafe
 
             for (int i = 0; i < _numSprites; i++)
             {
+                if (look && _spriteIndicies[i] > 8)
+                {
+                    DrawLook(first); // where the player is in the order
+                    look = false;
+                }
+
                 int yOffset = Scanline - 1 - _sprites[i * 4];
                 int tile = _sprites[(i * 4) + 1];
                 int flags = _sprites[(i * 4) + 2];
@@ -629,6 +637,25 @@ namespace Nescafe
                     _lineColor[at] = grey ? CpuMemory.Grey(shown) : shown;
                     _lineFlags[at] = kind;
                 }
+            }
+
+            if (look) DrawLook(first);
+        }
+
+        void DrawLook(int first)
+        {
+            ExtraSprite look = _look.Value;
+
+            for (int column = 0; column < look.Width; column++)
+            {
+                int at = look.X + column;
+                if (at < first || at > 255 || _lineFlags[at] != 0) continue;
+
+                int color = ExtraPixel(look, column, Scanline - 1 - look.Y);
+                if (color < 0) continue;
+
+                _lineColor[at] = (byte)color;
+                _lineFlags[at] = (byte)(SpriteHere | ((look.Flags & 0x20) != 0 ? SpriteBehind : 0));
             }
         }
 
@@ -1008,12 +1035,41 @@ namespace Nescafe
 
             _extra.Clear();
             if (data == 2) _extra.AddRange(_console.CpuMemory.ExtraSprites);
+            Dress?.Invoke(_extra);
+            _look = data == 2 && _oamAddr == 0 && Look != null ? TakeLook() : null;
 
             // OAM DMA always takes at least 513 CPU cycles
             _console.Cpu.AddIdleCycles(513);
 
             // OAM DMA takes an extra CPU cycle if executed on an odd CPU cycle
             if (_console.Cpu.Cycles % 2 == 1) _console.Cpu.AddIdleCycles(1);
+        }
+
+        /// <summary>
+        /// Another picture for the player's four sprites, from their tag, the
+        /// corner and the flags, or null. And changes what is added to the
+        /// table, before it is shown.
+        /// </summary>
+        public Func<ushort, int, int, byte, ExtraSprite?> Look { get; set; }
+        public Action<List<ExtraSprite>> Dress { get; set; }
+
+        /// <summary>The picture that is in the place of the player's sprites in the finished frame.</summary>
+        public ExtraSprite? FrameLook { get; private set; }
+        ExtraSprite? _look, _startLook;
+
+        // Takes the player out of the table if there is another picture for them.
+        ExtraSprite? TakeLook()
+        {
+            bool standing = _oam[32] < 0xEF;
+            if (!standing && _oam[40] >= 0xEF) return null;
+
+            if (Look(_oamTag[8], _oamX[8], standing ? _oam[32] : _oam[40] - 16, _oam[34]) is not ExtraSprite look) return null;
+
+            for (int i = 8; i < 12; i++) _oam[i * 4] = 0xF8;
+            if (_eyes >= 0) _oam[_eyes * 4] = 0xF8;
+            _eyes = -1;
+            look.Lift = _oamLift[8];
+            return look;
         }
 
         // $2002

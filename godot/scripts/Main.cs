@@ -88,7 +88,6 @@ public partial class Main : Node2D
         public bool Played { get; set; }
     }
 
-    private static readonly string[] CharacterNames = { "MARIO", "PRINCESS", "TOAD", "LUIGI" };
 
     private List<Game> _games = new();
     private int _turn;
@@ -594,6 +593,9 @@ public partial class Main : Node2D
             return null;
         }
 
+        console.Ppu.Look = Skins.Player;
+        console.Ppu.Dress = Skins.Dress;
+        OnlinePose.Learn(console);
         var code = new Smb2Code(console.Cartridge);
         var wide = new WideLevel(console, code);
         var party = new Party(console, code, wide);
@@ -942,7 +944,7 @@ public partial class Main : Node2D
     /// <summary>Whether characters are chosen on the stage of Advance, which shows three of them.</summary>
     public bool ShowsStage => _screen == GameScreen.CharacterSelect && _renderer.Style?.Style == Styles.Advance;
 
-    public static string CharacterAt(int place) => CharacterNames[CharacterOrder[place]];
+    public static string CharacterAt(int place) => Skins.Name(CharacterOrder[place]);
 
     /// <summary>Who is playing, for the screens around the levels.</summary>
     public (string Text, Color Color, int Y)? Caption
@@ -975,7 +977,7 @@ public partial class Main : Node2D
 
             for (var i = 0; i < _party.Count; i++)
             {
-                var name = CharacterNames[_party.Characters[i]];
+                var name = Skins.Name(_party.Characters[i]);
                 names.Add(_mode == PlayMode.Versus ? $"{name} {_party.Wins[i]}" : name);
             }
 
@@ -1191,6 +1193,9 @@ public partial class Main : Node2D
         PrepareSplit(new Vector2(width, 240));
         _wide.Centered = _settings["video/hud_size"] == 1;
         _console.Ppu.AllSprites = _settings["visuals/sprite_flicker"] == 0;
+        Skins.BlueToad = _settings["visuals/toad"] == 1;
+        Skins.Toadette = _settings["visuals/princess"] == 1;
+        Skins.InNesLevel = _screen == GameScreen.Level && _settings["visuals/style"] == Styles.Classic;
         if (_renderer.SetColors(_settings["visuals/colours"]) && _titleFrame != null)
         {
             _menu.PrepareTitleArt(TitleImage());

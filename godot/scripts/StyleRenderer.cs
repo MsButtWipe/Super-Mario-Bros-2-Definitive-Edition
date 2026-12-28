@@ -24,7 +24,6 @@ public sealed partial class StyleRenderer
 
     private readonly Nescafe.Console _console;
     private readonly StylePack _pack;
-    private readonly int _poseTiles;
     private readonly int _firstHeartColor;
 
     private int[] _pixels = Array.Empty<int>();
@@ -47,7 +46,6 @@ public sealed partial class StyleRenderer
     {
         _console = console;
         _pack = pack;
-        _poseTiles = FindPoseTiles(console.Cartridge);
         _firstHeartColor = pack.Style == Styles.Advance ? 0x110 : 0x90;
     }
 
@@ -472,9 +470,15 @@ public sealed partial class StyleRenderer
             }
 
             // Players from another computer come without a tag.
-            if (sprite.Tag == 0 && sprite.Bank >= 0 && sprite.Tile < 0x40 && (sprite.Tile & 1) == 0)
+            if (OnlinePose.Starts(sprite))
             {
-                i = DrawOnlinePlayer(sprites, i);
+                var first = i;
+
+                if (OnlinePose.Find(sprites, first, out var tag, out var left, out var top, out i))
+                {
+                    DrawPlayer(1000 + first, tag, left, top, sprite.Flags);
+                }
+
                 continue;
             }
 
@@ -499,83 +503,6 @@ public sealed partial class StyleRenderer
             var chr = sprite.Bank < 0 ? _console.Ppu.FrameChr(place) : (sprite.Bank * 1024) + (place & 0x3FF);
             DrawSprite(chr >> 4, sprite.X, sprite.Y, sprite.Flags, sprite.Tag, sprite.Part & 1);
         }
-    }
-
-    /// <summary>Finds out the pose from the NES tiles. Returns the last sprite that belongs to the player.</summary>
-    private int DrawOnlinePlayer(List<ExtraSprite> sprites, int first)
-    {
-        var count = 1;
-        var body = sprites[first];
-
-        while (count < 5 && first + count < sprites.Count && sprites[first + count] is { Note: null, Tag: 0 } next && Math.Abs(next.X - body.X) <= 8)
-        {
-            count++;
-        }
-
-        // From left to right, or from right to left if turned around
-        var turned = (body.Flags & 0x40) != 0;
-        Span<int> tiles = stackalloc int[4];
-        var left = int.MaxValue;
-        var top = int.MaxValue;
-
-        for (var i = 0; i < count; i++)
-        {
-            var part = sprites[first + i];
-
-            if ((part.Tile & 1) == 0)
-            {
-                left = Math.Min(left, part.X);
-                top = Math.Min(top, part.Y);
-            }
-        }
-
-        for (var i = 0; i < count; i++)
-        {
-            var part = sprites[first + i];
-
-            if ((part.Tile & 1) == 0)
-            {
-                var column = part.X > left != turned ? 1 : 0;
-                tiles[(part.Y > top ? 2 : 0) + column] = part.Tile;
-            }
-        }
-
-        for (var i = 0; _poseTiles >= 0 && i < 11; i++)
-        {
-            var same = true;
-
-            for (var j = 0; j < 4; j++)
-            {
-                same &= _console.CpuMemory.Read((ushort)(_poseTiles + (i * 4) + j)) == tiles[j];
-            }
-
-            if (same)
-            {
-                var character = Array.IndexOf(CharacterBanks, body.Bank & 3);
-                var holding = i < 6 && (i & 1) != 0;
-                DrawPlayer(1000 + first, (ushort)(0x8000 | (i < 6 ? i & 6 : i) | (holding ? 0x10 : 0) | ((body.Bank & 4) << 3) | (character << 6)), left, top, body.Flags);
-                break;
-            }
-        }
-
-        return first + count - 1;
-    }
-
-    private static readonly int[] CharacterBanks = { 0, 2, 3, 1 };
-
-    /// <summary>The table of the four tiles of each pose, from the code that draws the player.</summary>
-    private static int FindPoseTiles(Cartridge cartridge)
-    {
-        for (var i = 0; i < (cartridge.PrgRomBanks * 0x4000) - 6; i++)
-        {
-            // LDA table,X / STA $0221
-            if (cartridge.ReadPrgRom(i) == 0xBD && cartridge.ReadPrgRom(i + 3) == 0x8D && cartridge.ReadPrgRom(i + 4) == 0x21 && cartridge.ReadPrgRom(i + 5) == 0x02)
-            {
-                return cartridge.ReadPrgRom(i + 1) | (cartridge.ReadPrgRom(i + 2) << 8);
-            }
-        }
-
-        return -1;
     }
 
     private void DrawHeart(int x, int y, bool full)
@@ -705,8 +632,16 @@ public sealed partial class StyleRenderer
             shown = StylePack.Poses - 1;
         }
 
-        var tiles = _pack.Player(character, small, holding, shown);
         var ducking = pose == 4;
+
+        if (Skins.Of(character) >= 0)
+        {
+            var high = y - (small && !ducking ? 8 : 0);
+            DrawSkin(Skins.Pose(Style, character, small, shown, holding), x - ((Skins.Size - 16) / 2), high, 0, flags, false);
+            return;
+        }
+
+        var tiles = _pack.Player(character, small, holding, shown);
         var facesRight = (flags & 0x40) != 0 && pose is not 7;
         var behind = (flags & 0x20) != 0;
         var top = y - (small && !ducking ? 8 : 0);
@@ -728,6 +663,13 @@ public sealed partial class StyleRenderer
     private void DrawMove(in ExtraSprite sprite)
     {
         var character = (sprite.Tag >> 6) & 3;
+
+        if (Skins.Of(character) >= 0)
+        {
+            DrawSkin(Skins.Move(Style, character, (sprite.Tag & 0x20) != 0, sprite.Move), sprite.X, sprite.Y, sprite.Cut, sprite.Flags, sprite.Faint);
+            return;
+        }
+
         var art = MoveArt.Pixels(Style, character, (sprite.Tag & 0x20) != 0, sprite.Move, _pack.PlayerColors[character]);
         var colors = ColorsOf(character, sprite.Flags);
 
@@ -740,6 +682,23 @@ public sealed partial class StyleRenderer
                 if (ink != 0 && !(sprite.Faint && ((x + y) & 1) != 0))
                 {
                     Put(_nesLeft + sprite.X + x, sprite.Y + 1 + y - sprite.Cut, colors[ink - 1], (sprite.Flags & 0x20) != 0);
+                }
+            }
+        }
+    }
+
+    /// <summary>Draws a character with another look, whose picture has its own colors.</summary>
+    private void DrawSkin(int[] art, int left, int top, int cut, byte flags, bool faint)
+    {
+        for (var y = cut; y < Skins.Size; y++)
+        {
+            for (var x = 0; x < Skins.Size; x++)
+            {
+                var rgb = art[(y * Skins.Size) + ((flags & 0x40) == 0 ? Skins.Size - 1 - x : x)];
+
+                if (rgb != 0 && !(faint && ((x + y) & 1) != 0))
+                {
+                    Put(_nesLeft + left + x, top + 1 + y - cut, Skins.Star(rgb, flags & 3), (flags & 0x20) != 0);
                 }
             }
         }

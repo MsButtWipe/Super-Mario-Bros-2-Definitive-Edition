@@ -294,10 +294,17 @@ public partial class MenuOverlay
     {
         var style = _settings.VisualStyle;
 
-        if (!_people.TryGetValue((style, character), out var picture))
+        var key = (style, character + (4 * (Skins.Of(character) + 1)));
+
+        if (!_people.TryGetValue(key, out var picture))
         {
+            if (Skins.Of(character) >= 0)
+            {
+                return _people[key] = ImageTexture.CreateFromImage(Skins.Picture(style, character, _main.NesColor));
+            }
+
             var colors = style == Styles.Classic ? Array.ConvertAll(NesColors[character], _main.NesColor) : null;
-            _people[(style, character)] = picture = ImageTexture.CreateFromImage(MoveArt.Picture(style, character, MoveArt.Side, colors));
+            _people[key] = picture = ImageTexture.CreateFromImage(MoveArt.Picture(style, character, MoveArt.Side, colors));
         }
 
         return picture;

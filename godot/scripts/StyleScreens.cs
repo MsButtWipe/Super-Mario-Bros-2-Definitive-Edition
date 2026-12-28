@@ -42,7 +42,9 @@ public sealed partial class StyleRenderer
                 return _pack.Pictures[Letter(5, 14) == LetterS ? StylePack.StoryPicture : StylePack.TitlePicture];
 
             case SelectGraphics:
-                return _pack.Pictures[StylePack.SelectPicture + (ram.Read(CurrentCharacter) & 3)];
+                // Those of All-Stars are in the order they stand in: Mario, Luigi, Toad and the Princess.
+                var chosen = ram.Read(CurrentCharacter) & 3;
+                return _pack.Pictures[StylePack.SelectPicture + (Style == Styles.Advance ? chosen : -chosen & 3)];
 
             case BonusGraphics:
                 return _pack.Pictures[StylePack.BonusPicture];
@@ -168,6 +170,14 @@ public sealed partial class StyleRenderer
             }
         }
 
+        if (Style != Styles.Advance && IsSelect(picture))
+        {
+            foreach (var character in Skins.Figures)
+            {
+                DrawFigure(character);
+            }
+        }
+
         DrawText(picture);
 
         if (picture == _pack.Pictures[StylePack.BonusPicture])
@@ -178,13 +188,119 @@ public sealed partial class StyleRenderer
         return true;
     }
 
+    /// <summary>A character who can be chosen, with another look than in the game.</summary>
+    private void DrawFigure(int character)
+    {
+        if (Skins.Of(character) < 0)
+        {
+            return;
+        }
+
+        var left = _nesLeft + Skins.FigureLeft(character);
+        var lit = false;
+
+        for (var y = Skins.FigureTop; y < Skins.FigureBottom; y++)
+        {
+            for (var x = left; x < left + Skins.FigureWidth; x++)
+            {
+                // The others are grey.
+                var rgb = _pixels[(y * _width) + x];
+                lit |= (rgb & 255) != ((rgb >> 8) & 255);
+                _pixels[(y * _width) + x] = 255 << 24;
+            }
+        }
+
+        var art = Skins.Figure(Style, character, lit);
+
+        for (var i = 0; i < art.Length; i++)
+        {
+            if (art[i] != 0)
+            {
+                _pixels[((Skins.FigureTop + (i / Skins.Size)) * _width) + left - ((Skins.Size - Skins.FigureWidth) / 2) + (i % Skins.Size)] = art[i];
+            }
+        }
+    }
+
+    // On the stage of Advance: the colors of who is there and of their name, and where that is
+    private const int StageToad = 288, StagePrincess = 304, StageName = 384, NameTop = 177;
+
+    /// <summary>Draws somebody on the stage who has another look, at the first of their pieces. Returns whether it is one of them.</summary>
+    private bool DrawOnStage(StylePack.Picture picture, int color, ref int drawn)
+    {
+        var character = color == StageToad ? 2 : color == StagePrincess ? 1 : 0;
+
+        if (Skins.Of(character) < 0 || !IsSelect(picture))
+        {
+            return false;
+        }
+
+        if ((drawn & (1 << character)) != 0)
+        {
+            return true;
+        }
+
+        drawn |= 1 << character;
+        var pieces = picture.Pieces.Where(p => p.Cell.Color == color).ToList();
+        var left = _nesLeft + ((pieces.Min(p => p.X) + pieces.Max(p => p.X) + 8 - Skins.StageSize) / 2);
+        var top = pieces.Max(p => p.Y) + 8 - Skins.StageSize;
+        var art = Skins.Stage(character);
+
+        for (var i = 0; i < art.Length; i++)
+        {
+            var (across, down) = (left + (i % Skins.StageSize), top + (i / Skins.StageSize));
+
+            if (art[i] != 0 && across >= 0 && across < _width && down is >= 0 and < 240)
+            {
+                _pixels[(down * _width) + across] = art[i];
+                _content[(down * _width) + across] = Light;
+            }
+        }
+
+        return true;
+    }
+
+    private (int X, int Y, StylePack.Cell Cell, bool Clear, bool Below)[] _toadette;
+
+    /// <summary>The pieces of the picture where the princess is chosen, with the other name, out of the letters of TOAD and PEACH.</summary>
+    private (int X, int Y, StylePack.Cell Cell, bool Clear, bool Below)[] WithToadette()
+    {
+        if (_toadette == null)
+        {
+            var princess = _pack.Pictures[StylePack.SelectPicture + 1].Pieces;
+            var letters = _pack.Pictures[StylePack.SelectPicture + 2].Pieces.Where(IsName).OrderBy(p => p.X).ToList();
+            letters.Add(princess.Where(IsName).OrderBy(p => p.X).ElementAt(1));
+            var pieces = princess.Where(p => !IsName(p)).ToList();
+            var x = 116 - (4 * 8);
+
+            foreach (var letter in "01234004")
+            {
+                pieces.Add(letters[letter - '0'] with { X = x });
+                x += 8;
+            }
+
+            _toadette = pieces.ToArray();
+        }
+
+        return _toadette;
+    }
+
+    private static bool IsName((int X, int Y, StylePack.Cell Cell, bool Clear, bool Below) piece) => piece.Cell.Color == StageName && piece.Y == NameTop;
+
     /// <summary>A screen of the Advance game, whose layers shine through each other.</summary>
     private void DrawPieces(StylePack.Picture picture)
     {
         var wheels = picture == _pack.Pictures[StylePack.BonusPicture];
 
-        foreach (var (x, y, cell, clear, below) in picture.Pieces)
+        var pieces = Skins.Toadette && picture == _pack.Pictures[StylePack.SelectPicture + 1] ? WithToadette() : picture.Pieces;
+        var drawn = 0;
+
+        foreach (var (x, y, cell, clear, below) in pieces)
         {
+            if (DrawOnStage(picture, cell.Color, ref drawn))
+            {
+                continue;
+            }
+
             // The glass of the wheels is in front of what is on them.
             if (clear && wheels)
             {

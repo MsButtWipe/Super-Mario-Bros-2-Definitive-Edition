@@ -133,7 +133,7 @@ public sealed class Moveset
                 Kind.Slide => MoveArt.Slide,
                 Kind.Dive => MoveArt.Dive,
                 Kind.Pound => MoveArt.Pound,
-                _ => mover.Kicked && _game.Ram.Read(InAir) != 0 ? MoveArt.Kick : 0,
+                _ => 0, // off a wall it is the usual jump
             };
         }
     }

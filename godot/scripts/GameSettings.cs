@@ -124,6 +124,8 @@ public sealed class GameSettings
         ("visuals", "title_screen", 0, 1),
         ("visuals", "logo", 0, 1),
         ("visuals", "subtitle", 1, 1),
+        ("visuals", "toad", 0, 1),
+        ("visuals", "princess", 0, 1),
         ("visuals", "flashes", 1, 1),
         ("visuals", "screen_shake", 1, 1),
         ("difficulty", "start_lives", 0, 4),

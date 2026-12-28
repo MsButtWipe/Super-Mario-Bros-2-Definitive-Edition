@@ -12,7 +12,7 @@ public partial class MenuOverlay
     private static readonly string[] Strengths = { "EASY", "NORMAL", "HARD" };
 
     // As the game counts them
-    private static readonly string[] Characters = { "MARIO", "PRINCESS", "TOAD", "LUIGI" };
+    private static string[] Characters => new[] { Skins.Name(0), Skins.Name(1), Skins.Name(2), Skins.Name(3) };
 
     private bool _joiningRace; // the page where players join leads to a race
     private bool _picking;     // the page with the levels is for everyone's choice, not for the host's setting
