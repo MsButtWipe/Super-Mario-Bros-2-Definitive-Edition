@@ -29,7 +29,42 @@ public partial class Main
         _battle.Enter += EnterBattle;
         _battle.Changed += _menu.OnBattleChanged;
         _battle.ItemUsed += item => _field.Use(item);
-        _battle.Won += () => { _run.Finish(); ShowResults(); };
+        _battle.Won += StartCheering;
+        _battle.KnockedOut += () => _console.CpuMemory.Write(0x0602, 0x10); // as for an extra life
+        _battle.Aimed += _menu.Blip;
+    }
+
+    private const double CheerTime = 3.2; // the fanfare after a boss
+    private double _cheering;
+
+    private void StartCheering()
+    {
+        _cheering = CheerTime;
+        _console.CpuMemory.Write(0x0603, 0x02);
+    }
+
+    /// <summary>The winner hears a fanfare, and nothing can happen to them, before the result covers the level.</summary>
+    private void Cheer(double delta)
+    {
+        if (_cheering <= 0 || _menu.IsOpen)
+        {
+            return;
+        }
+
+        if (!InBattle || _run.Finished)
+        {
+            _cheering = 0;
+            return;
+        }
+
+        _console.CpuMemory.Write(0x04E0, 0x30); // like with a star
+        _cheering -= delta;
+
+        if (_cheering <= 0)
+        {
+            _run.Finish();
+            ShowResults();
+        }
     }
 
     private void EnterBattle()
@@ -59,6 +94,7 @@ public partial class Main
         _online.Quiet = _battle.Playing;
         _battle.Tick(delta, InBattle && !_run.Finished && ShowsLevel && _field.Runs, _menu.IsOpen);
         _settings.Everyone = ShowsEveryone;
+        Cheer(delta);
     }
 
     /// <summary>A click or a tap on the display. Returns whether something was there.</summary>

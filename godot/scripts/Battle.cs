@@ -144,6 +144,8 @@ public sealed class Battle
 
     /// <summary>This player is the last one standing.</summary>
     public event Action Won;
+    public event Action KnockedOut; // somebody, by this player
+    public event Action Aimed;
     public event Action<Item> ItemUsed;
 
     /// <summary>For tests, which let the computers play on when nobody else is left.</summary>
@@ -536,6 +538,7 @@ public sealed class Battle
             Take(fighter.Coins);
             AddTime(KnockOutBonus);
             Say(Language.T(NameOf(who) + " IS OUT!"));
+            KnockedOut?.Invoke();
         }
         else if (by != Nobody && Fighters[by].Bot)
         {
@@ -676,7 +679,11 @@ public sealed class Battle
         return choices[(int)((uint)unchecked((who * 7919) + ((int)(Clock / 3) * 104729)) % choices.Count)];
     }
 
-    public void SetAim(Aiming mode) => (AimMode, _someone) = (mode, Nobody);
+    public void SetAim(Aiming mode)
+    {
+        (AimMode, _someone) = (mode, Nobody);
+        Aimed?.Invoke();
+    }
 
     public void NextAim() => SetAim(AimMode >= Aiming.Attackers ? Aiming.Random : AimMode + 1);
 
@@ -685,6 +692,7 @@ public sealed class Battle
         if (who != Me && Fighters[who].Alive)
         {
             (AimMode, _someone) = (Aiming.Someone, who);
+            Aimed?.Invoke();
         }
     }
 

@@ -1823,7 +1823,7 @@ public partial class MenuOverlay : Node2D
     private bool HoldsBack => IsOpen && _page == Page.Title
         && (Input.IsKeyPressed(Key.Escape) || _settings.IsPressed("ui_back") || _settings.IsPressed("pause"));
 
-    private void Blip()
+    public void Blip()
     {
         if (_blip != null && _settings["audio/extra_sfx"] == 1 && _settings["audio/sfx"] > 0)
         {
