@@ -109,6 +109,7 @@ public partial class MenuOverlay
         Item("STORY", OpenStory, "SAVE THE DREAM WORLD"),
         Item("YOSHI EGG HUNT", () => OpenLevels(RunKind.EggHunt), "FIND BOTH HIDDEN EGGS"),
         Item("MARATHON", () => OpenMarathon(), "RACE AGAINST\nTHE CLOCK"),
+        Item("RACE", () => OpenRace(), "FASTER THAN THE OTHERS\nTHROUGH ANY LEVEL"),
         Item("BACK", Back),
     };
 
@@ -185,13 +186,17 @@ public partial class MenuOverlay
         return items;
     }
 
-    private bool Unlocked(int level) => _choosing == RunKind.EggHunt ? YoshiHunt.Unlocked(level) : Saves.Visited(level);
+    private bool Unlocked(int level) => _choosing == RunKind.Race || (_choosing == RunKind.EggHunt ? YoshiHunt.Unlocked(level) : Saves.Visited(level));
 
     private void ChooseLevel(int level)
     {
         if (!Unlocked(level))
         {
             ShowMessage(_choosing == RunKind.EggHunt ? "LOCKED" : "REACH IT IN THE STORY FIRST");
+        }
+        else if (_choosing == RunKind.Race)
+        {
+            PickRaceLevel(level);
         }
         else if (_choosing == RunKind.LevelMarathon && Levels.HasWarp(level))
         {
@@ -237,13 +242,23 @@ public partial class MenuOverlay
         return items;
     }
 
-    private void LeaveRun() => Leave?.Invoke(PageOf(_main.Run.Plan) is var page and not Page.Title ? page : Net.InRoom ? Page.Online : Page.Title);
+    private void LeaveRun()
+    {
+        if (_main.Run.Plan?.Kind == RunKind.Race)
+        {
+            LeaveRace();
+            return;
+        }
+
+        Leave?.Invoke(PageOf(_main.Run.Plan) is var page and not Page.Title ? page : Net.InRoom ? Page.Online : Page.Title);
+    }
 
     /// <summary>Where in the title menu a run was chosen.</summary>
     private static Page PageOf(RunPlan plan) => plan?.Kind switch
     {
         RunKind.FullMarathon or RunKind.LevelMarathon => Page.Marathon,
         RunKind.EggHunt => Page.Levels,
+        RunKind.Race => Page.Race,
         _ => Page.Title,
     };
 
@@ -292,7 +307,7 @@ public partial class MenuOverlay
     private void DrawLevels()
     {
         DrawPanel(Panel);
-        DrawCentered(_choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "SINGLE LEVEL", HeaderY, SelectedColor);
+        DrawCentered(_choosing switch { RunKind.EggHunt => "YOSHI EGG HUNT", RunKind.Race => "LEVEL", _ => "SINGLE LEVEL" }, HeaderY, SelectedColor);
 
         for (var i = 0; i < Levels.Count; i++)
         {
@@ -316,6 +331,16 @@ public partial class MenuOverlay
         if (!Unlocked(level))
         {
             DrawText("LOCKED", new Vector2(left, 72), DimColor);
+        }
+        else if (_choosing == RunKind.Race)
+        {
+            var y = 76;
+
+            foreach (var line in Wrapped(_picking ? VoteNote() : "", 11))
+            {
+                DrawText(line, new Vector2(left, y), DimColor);
+                y += 10;
+            }
         }
         else if (_choosing == RunKind.LevelMarathon)
         {
@@ -344,7 +369,7 @@ public partial class MenuOverlay
                 DrawRect(new Rect2(at, new Vector2(22, 2)), medal > 0 ? MedalColors[medal - 1] : new Color(0, 0, 0, 0.4f));
                 break;
 
-            default:
+            case RunKind.EggHunt:
                 DrawRect(new Rect2(at, new Vector2(22, 2)), Saves.Get("egg_hunt/" + Levels.Name(level)) > 0 ? MedalColors[2] : new Color(0, 0, 0, 0.4f));
                 break;
         }

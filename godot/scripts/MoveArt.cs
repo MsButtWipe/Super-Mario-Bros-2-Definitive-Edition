@@ -48,6 +48,9 @@ public static class MoveArt
         return Cut[(style, place)] = pixels;
     }
 
+    /// <summary>Which character someone else looks like.</summary>
+    public static int CharacterOf(Appearance look) => Math.Max(0, Array.IndexOf(CharacterBanks, look.Graphics & 3));
+
     /// <summary>One picture on its own. The Classic style needs the character's three colors.</summary>
     public static Image Picture(int style, int character, int look, Color[] colors)
     {

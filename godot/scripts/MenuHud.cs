@@ -61,6 +61,11 @@ public partial class MenuOverlay
             view = new Rect2(view.Position.X + (int)((view.Size.X - 256) / 2), view.Position.Y, 256, view.Size.Y);
         }
 
+        if (_main.Run.Plan?.Kind == RunKind.Race)
+        {
+            DrawRace(view);
+        }
+
         var run = _main.Run;
         var y = view.Position.Y + 8 + (_settings["video/show_fps"] == 1 ? 11 : 0) + (_main.ShowsPauseButton ? 18 : _main.TouchControls.CoveredTop(false));
 

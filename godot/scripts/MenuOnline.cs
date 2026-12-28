@@ -114,6 +114,7 @@ public partial class MenuOverlay
 
         if (Net.Hosting)
         {
+            items.Add(Item("RACE", () => OpenRace()));
             void Change() => Net.SetOthersPick(!Net.OthersPick);
             items.Add(new() { Label = "OTHERS PICK SAVE", Value = () => OnOff[Net.OthersPick ? 1 : 0], Activate = Change, Adjust = _ => Change() });
 

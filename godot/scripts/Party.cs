@@ -1,6 +1,7 @@
 using Nescafe;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Smb2Godot;
 
@@ -503,6 +504,9 @@ public sealed class Party
             _state[player][IndexOf[address]] = (byte)value;
         }
     }
+
+    /// <summary>The same, with who each of them is.</summary>
+    public IEnumerable<(int Player, int X, int Y)> Standing => Enumerable.Range(0, Count).Where(i => Alive(i) && !_bubble[i]).Select(i => (i, PlayerX(i), PlayerY(i)));
 
     /// <summary>Where the players who are in the game stand.</summary>
     public IEnumerable<(int X, int Y)> Places

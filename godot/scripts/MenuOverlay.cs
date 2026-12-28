@@ -16,7 +16,7 @@ public partial class MenuOverlay : Node2D
     public enum Page
     {
         Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Code, Profiles, DeleteProfile, Text,
-        Files, Modes, StoryMode, Marathon, RunType, Levels, Results,
+        Files, Modes, StoryMode, Marathon, RunType, Levels, Results, Race, RaceCast, RaceVote, RaceDrawn, RaceResult,
         Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
 
@@ -314,7 +314,7 @@ public partial class MenuOverlay : Node2D
                 {
                     _items.Add(Item("RESTART RUN", () => PlayRun?.Invoke(run)));
                 }
-                else if (_inLevel)
+                else if (_inLevel && _main.Run.Plan?.Kind != RunKind.Race)
                 {
                     _items.Add(Item("RESTART LEVEL", () => RestartLevel?.Invoke()));
                 }
@@ -439,6 +439,10 @@ public partial class MenuOverlay : Node2D
             case Page.Marathon: _items = MarathonItems(); break;
             case Page.RunType: _items = RunTypeItems(); break;
             case Page.Results: _items = ResultItems(); break;
+            case Page.Race: _items = RaceItems(); break;
+            case Page.RaceCast: _items = RaceCastItems(); break;
+            case Page.RaceVote: _items = VoteItems(); break;
+            case Page.RaceResult: _items = RaceResultItems(); break;
             case Page.Account: _items = AccountItems(); break;
             case Page.AccountForm: _items = FormItems(); break;
             case Page.AccountCode: _items = CodeItems(); break;
@@ -482,6 +486,7 @@ public partial class MenuOverlay : Node2D
             Page.Files when page == Page.Online => "SAVE",
             Page.Online or Page.Wifi when page == Page.Connect => _overWifi ? "WI-FI/LAN" : "CODE",
             Page.Place => "PLAY GAME",
+            Page.Join when _joiningRace => "RACE",
             Page.Join => _mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" },
             Page.Credits => "CREDITS",
             Page.Account => "ACCOUNT",
@@ -489,6 +494,8 @@ public partial class MenuOverlay : Node2D
             Page.Files when page == Page.Place => "SOLO",
             Page.StoryMode => _local ? "CO-OP" : "STORY",
             Page.Marathon => "MARATHON",
+            Page.Race => "RACE",
+            Page.RaceCast => "CHARACTERS",
             Page.RunType => "FULL MARATHON",
             Page.Levels when page == Page.Marathon => "SINGLE LEVEL",
             Page.Levels => _choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "SINGLE LEVEL",
@@ -539,9 +546,15 @@ public partial class MenuOverlay : Node2D
             case Page.Profiles: GoTo(Page.Title); break;
             case Page.DeleteProfile: GoTo(Page.Profiles); break;
             case Page.StoryMode or Page.Marathon: GoTo(Page.Modes); break;
+            case Page.Levels when _choosing == RunKind.Race && _picking: LeaveVote(); break;
+            case Page.Levels when _choosing == RunKind.Race: GoTo(Page.Race); break;
             case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Modes); break;
             case Page.RunType: GoTo(_runLevel == null ? Page.Marathon : Page.Levels); break;
-            case Page.Results: LeaveRun(); break;
+            case Page.Results or Page.RaceResult: LeaveRun(); break;
+            case Page.Race: GoTo(Race.Shared ? Page.Local : Net.InRoom ? Page.Online : Page.Modes); break;
+            case Page.RaceCast: GoTo(Page.Race); break;
+            case Page.RaceVote: LeaveVote(); break;
+            case Page.RaceDrawn: break;
             case Page.AccountForm: _form.Clear(); GoTo(Page.Account); break;
             case Page.AccountCode: break; // it is shown only once
             case Page.Saves or Page.Mods or Page.Devices: GoTo(Page.Account); break;
@@ -597,6 +610,7 @@ public partial class MenuOverlay : Node2D
     {
         _mode = mode;
         _together = story;
+        _joiningRace = false;
         _joined.Clear();
         GoTo(Page.Join);
     }
@@ -632,6 +646,12 @@ public partial class MenuOverlay : Node2D
         if (_joined.Count < _playerCount)
         {
             ShowMessage("SOMEONE IS STILL MISSING");
+            return;
+        }
+
+        if (_joiningRace)
+        {
+            OpenRace(_joined.ToArray());
             return;
         }
 
@@ -1369,7 +1389,7 @@ public partial class MenuOverlay : Node2D
 
     /// <summary>Whether the last row leads to the first again. The same menus as in Super Mario Bros. Definitive Edition.</summary>
     private bool GoesAround => _page is Page.Files or Page.Place or Page.Connect or Page.Local or Page.Join or Page.Players or Page.Online or Page.Wifi or Page.Code
-        or Page.Updates || InAccount;
+        or Page.Updates or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult || InAccount;
 
     private const int LevelColumns = 3;
 
@@ -1672,10 +1692,10 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 72, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Modes or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 66, Page.Race or Page.RaceCast or Page.RaceVote => 50, Page.RaceResult => _items.Count > 3 ? 154 : 166, Page.Modes => 68, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Join or Page.Players && _items.Count > 8 ? 11 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
-    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Code || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
+    private int ListSpacing => _page is Page.Join or Page.Players or Page.RaceCast && _items.Count > 8 ? 11 : _page is Page.Local or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult ? 13 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
+    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Code or Page.Race or Page.RaceVote or Page.RaceCast || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -2039,7 +2059,7 @@ public partial class MenuOverlay : Node2D
 
             case Page.Join:
                 DrawPanel(Panel);
-                DrawCentered(_mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" }, 30, SelectedColor);
+                DrawCentered(_joiningRace ? "RACE" : _mode switch { PlayMode.Turns => "TAKE TURNS", PlayMode.Coop => "CO-OP", _ => "VS" }, 30, SelectedColor);
                 DrawList();
                 DrawJoinNote();
                 break;
@@ -2058,7 +2078,7 @@ public partial class MenuOverlay : Node2D
                 break;
 
             case Page.Modes:
-                DrawCentered($"FILE {Saves.Slot}", 54, SelectedColor);
+                DrawCentered($"FILE {Saves.Slot}", 52, SelectedColor);
                 DrawList();
                 break;
 
@@ -2071,6 +2091,7 @@ public partial class MenuOverlay : Node2D
             case Page.RunType: DrawRunType(); break;
             case Page.Levels: DrawLevels(); break;
             case Page.Results: DrawResults(); break;
+            case Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceDrawn or Page.RaceResult: DrawRacePage(); break;
             case var _ when InAccount: DrawAccount(); break;
             case Page.Updates: DrawUpdates(); break;
             case Page.Profiles or Page.DeleteProfile: DrawProfiles(); break;
@@ -2153,7 +2174,7 @@ public partial class MenuOverlay : Node2D
 
             for (var i = 0; i < lines.Count; i++)
             {
-                DrawCentered(lines[i], (_page switch { Page.RunType => 134, Page.Local => 150, _ => 144 }) + (i * 10), DimColor);
+                DrawCentered(lines[i], (_page switch { Page.RunType => 134, Page.Local => 150, Page.Modes => ListY + (_items.Count * ListSpacing) + 2, _ => 144 }) + (i * 10), DimColor);
             }
         }
     }

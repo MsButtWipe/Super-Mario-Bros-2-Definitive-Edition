@@ -76,6 +76,7 @@ public partial class MenuOverlay
         Item("TAKE TURNS", () => OpenJoin(PlayMode.Turns), "PLAY ONE AT A TIME,\nEACH IN YOUR OWN GAME"),
         Item("CO-OP", OpenCoop, "PLAY TOGETHER AND\nSHARE YOUR LIVES"),
         Item("VS", () => OpenJoin(PlayMode.Versus), "RACE TO THE END OF\nEACH LEVEL"),
+        Item("RACE", () => { OpenJoin(PlayMode.Versus); _joiningRace = true; }, "THROUGH ANY LEVEL"),
         SplitChoice(),
         Item("BACK", Back),
     };

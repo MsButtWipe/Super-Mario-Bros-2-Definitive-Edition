@@ -69,6 +69,7 @@ public sealed class DevTools
                 case "--room-server": OnlineRoom.OtherServer = args[++i]; break;
                 case "--room-code": OnlineRoom.OtherCode = args[++i]; break;
                 case "--loopback": Loopback = true; break;
+                case "--follow": RaceTrack.Followed = int.Parse(args[++i]); break;
                 case "--set": Settings.Add(args[++i]); break;
                 case "--report-art": ReportArt = true; break;
                 case "--report-sounds": ReportSounds = true; break;

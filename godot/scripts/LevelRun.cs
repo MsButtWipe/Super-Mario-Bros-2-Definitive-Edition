@@ -3,10 +3,10 @@ using System;
 
 namespace Smb2Godot;
 
-public enum RunKind { Story, FullMarathon, LevelMarathon, EggHunt }
+public enum RunKind { Story, FullMarathon, LevelMarathon, EggHunt, Race }
 
 /// <summary>What the player chose to play in the menu.</summary>
-public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, bool Continue = false, SharedGame Along = null)
+public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, bool Continue = false, SharedGame Along = null, int? Character = null)
 {
     /// <summary>The story of this player's own save, and not one that somebody else picked online.</summary>
     public bool OwnStory => Kind == RunKind.Story && Along == null;
@@ -159,6 +159,14 @@ public sealed class LevelRun
             {
                 _ram.Write((ushort)(Contributions + i), (byte)Math.Clamp(Plan.Along?.Contributions[i] ?? _progress.Get("story/" + ContributionNames[i]), 0, 99));
             }
+        }
+
+        if (Plan.Character is { } character)
+        {
+            // Chosen in the menu already
+            _ram.Write(PlayerCharacter, (byte)character);
+            _console.Cpu.Jump(_code.Address("ChooseEnd"));
+            return;
         }
 
         _console.Cpu.Jump(_code.Address("ChooseForLevel"));

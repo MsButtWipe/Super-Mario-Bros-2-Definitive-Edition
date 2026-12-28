@@ -49,7 +49,7 @@ public partial class Online : Node
     public const int NameLength = 16;
     public const int ChatLength = 100;
 
-    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7;
+    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7, Race = 8;
     private const long HostId = 1;
 
     public sealed class Other
@@ -102,6 +102,19 @@ public partial class Online : Node
 
     public bool Hosting { get; private set; }
     public IEnumerable<Other> Others => _others.Values;
+    public IEnumerable<(long Id, Other Other)> People => _others.Select(o => (o.Key, o.Value));
+
+    /// <summary>Something about a race, from whom, which Race reads.</summary>
+    public event Action<long, BinaryReader> RaceHeard;
+
+    /// <summary>The host tells everybody, and the others tell the host.</summary>
+    public void SendRace(Action<BinaryWriter> write)
+    {
+        if (Connected && _others.Count > 0)
+        {
+            Send(Race, Hosting ? 0 : HostId, write);
+        }
+    }
     public IReadOnlyList<Line> Lines => _lines;
 
     /// <summary>How this player looks now, or null when not in a level.</summary>
@@ -593,7 +606,7 @@ public partial class Online : Node
     /// <summary>Whether somebody else's save is being played, which this player can play along with.</summary>
     public bool CanJoinIn => Connected && Picked != null && _pickedBy != OwnId;
 
-    private long OwnId => _net?.GetUniqueId() ?? 0;
+    public long OwnId => _net?.GetUniqueId() ?? 0;
 
     public void SetOthersPick(bool allowed)
     {
@@ -772,6 +785,10 @@ public partial class Online : Node
                     ShareGame(id, game);
                 }
             }
+            else if (kind == Race)
+            {
+                RaceHeard?.Invoke(id, reader);
+            }
             else if (kind == State)
             {
                 var look = new Appearance
@@ -903,6 +920,32 @@ public sealed class OnlinePlayers
             return;
         }
 
+        var (x, y) = (X, Y);
+        var sprites = Capture().ToList();
+
+        // One of the pictures of the added moves goes as a single sprite with its number in unused bits.
+        if (sprites.Count > 0 && Look?.Invoke() is { } look and not 0)
+        {
+            sprites = new List<byte> { 0, 0, 0, (byte)((_ram.Read(SpritePage + 34) & 0xE3) | (look << 2)) };
+        }
+
+        _online.Own = _run.Own = new Appearance
+        {
+            Place = Place,
+            X = x,
+            Y = y,
+            Top = (byte)(_ram.Read(Size) != 0 || _ram.Read(Ducking) != 0 ? 10 : 0),
+            Graphics = _ram.Read(Graphics),
+            Colors = new[] { _ram.Read(Palette + 1), _ram.Read(Palette + 2), _ram.Read(Palette + 3) },
+            Sprites = sprites.ToArray(),
+        };
+
+        _cpu.Return();
+    }
+
+    /// <summary>Lets the game draw the player as it is in memory, and returns the sprites: across, down, tile and flags of each.</summary>
+    public byte[] Capture()
+    {
         var before = new byte[256];
 
         for (var i = 0; i < 256; i++)
@@ -937,24 +980,7 @@ public sealed class OnlinePlayers
             }
         }
 
-        // One of the pictures of the added moves goes as a single sprite with its number in unused bits.
-        if (sprites.Count > 0 && Look?.Invoke() is { } look and not 0)
-        {
-            sprites = new List<byte> { 0, 0, 0, (byte)((_ram.Read(SpritePage + 34) & 0xE3) | (look << 2)) };
-        }
-
-        _online.Own = _run.Own = new Appearance
-        {
-            Place = Place,
-            X = x,
-            Y = y,
-            Top = (byte)(_ram.Read(Size) != 0 || _ram.Read(Ducking) != 0 ? 10 : 0),
-            Graphics = _ram.Read(Graphics),
-            Colors = new[] { _ram.Read(Palette + 1), _ram.Read(Palette + 2), _ram.Read(Palette + 3) },
-            Sprites = sprites.ToArray(),
-        };
-
-        _cpu.Return();
+        return sprites.ToArray();
     }
 
     private void DrawOthers()
@@ -980,7 +1006,7 @@ public sealed class OnlinePlayers
         }
     }
 
-    private void Draw(Appearance look, int x, int y, bool faint)
+    public void Draw(Appearance look, int x, int y, bool faint)
     {
         for (var i = 0; i < look.Sprites.Length; i += 4)
         {

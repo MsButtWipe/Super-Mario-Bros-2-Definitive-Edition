@@ -70,6 +70,7 @@ public partial class Main : Node2D
     private WideLevel _wide;
     private Party _party;
     private LevelRun _run;
+    private Race _race;
     private Progress _progress;
     private Accounts _accounts;
     private ImportTransfer _transfer;
@@ -240,6 +241,13 @@ public partial class Main : Node2D
         _online.Problem += _menu.ShowOnlineProblem;
         _online.Changed += _menu.RefreshOnline;
         _online.GamePicked += _menu.OnGamePicked;
+        _race = new Race(_settings, _online) { InLobby = () => _menu.WaitsForRace };
+        _race.VoteBegan += _menu.OnVote;
+        _race.VoteStopped += _menu.OnVoteStopped;
+        _race.Drawn += _menu.OnDrawn;
+        _race.Changed += _menu.OnRaceChanged;
+        _race.Enter += StartRace;
+        _race.TimeUp += () => { _run.Finish(); ShowResults(); };
         AddChild(_online);
 
         SetupAudio();
@@ -338,15 +346,23 @@ public partial class Main : Node2D
 
         if (devices != null)
         {
-            _mode = PlayMode.Coop;
+            _mode = plan.Kind == RunKind.Race ? PlayMode.Versus : PlayMode.Coop;
             _devices = devices;
-            _party.Begin(PlayMode.Coop, devices.Length);
+            _party.Begin(_mode, devices.Length);
+
+            if (plan.Kind == RunKind.Race)
+            {
+                Array.ConvertAll(_race.Racers.Take(devices.Length).ToArray(), r => r.Look).CopyTo(_party.Characters, 0);
+            }
         }
 
         game.Watch.SkipTitle();
         _menu.Close();
         BlockHeldButtons();
     }
+
+    /// <summary>Everybody starts the level of the race.</summary>
+    private void StartRace() => StartRun(new RunPlan(RunKind.Race, _race.Level, Character: _race.Racers[_race.Me].Look), _race.Devices);
 
     private static string RecordingName(int level, bool warp) => $"{Progress.Recordings}/{Levels.Name(level)}{(warp ? "w" : "")}.json";
 
@@ -377,6 +393,19 @@ public partial class Main : Node2D
     {
         var plan = _run.Plan;
         var name = Levels.Name(plan.Level);
+
+        if (plan.Kind == RunKind.Race)
+        {
+            if (!_race.Shared)
+            {
+                _race.Reached(0);
+            }
+
+            _menu.OpenRaceResult();
+            BlockHeldButtons();
+            return;
+        }
+
         RunResult result;
 
         switch (plan.Kind)
@@ -416,6 +445,7 @@ public partial class Main : Node2D
     /// <summary>From a run back to the title menu, on the page it was chosen from.</summary>
     private void ReturnToTitle(MenuOverlay.Page page)
     {
+        _race.Leave();
         PowerOn();
         Boot(31);
         _menu.OpenTitle(TitleImage(), page);
@@ -554,10 +584,21 @@ public partial class Main : Node2D
         var run = new LevelRun(console, code, _progress, party); // after Comfort: a saved story has its own lives
         var extras = new Extras(console, code, party, _settings, _progress, _hunt);
         var game = new Game(console, new WideRenderer(console, NesPalette), wide, party, new TurnWatch(console, code), run, comfort, extras);
-        _ = new OnlinePlayers(console, code, party, _online, run) { Look = () => extras.Moveset.Look };
+        var players = new OnlinePlayers(console, code, party, _online, run) { Look = () => extras.Moveset.Look };
+        _ = new RaceTrack(console, code, party, run, _race, players);
         run.LevelBegun += OnLevelBegun;
         extras.Reached += OnReached;
-        game.Party.Won += player => _menu.ShowMessage($"PLAYER {player + 1} WINS");
+        game.Party.Won += player =>
+        {
+            if (run.Plan?.Kind == RunKind.Race)
+            {
+                _race.Reached(player);
+            }
+            else
+            {
+                _menu.ShowMessage($"PLAYER {player + 1} WINS");
+            }
+        };
         game.Party.Changed += OnPlayersChanged;
         game.Watch.LostLife += last => OnLifeLost(game, last);
         game.Watch.Continued += OnContinue;
@@ -601,6 +642,7 @@ public partial class Main : Node2D
     public NearbyCopy Nearby => _nearby;
     public Updater Updates => _updates;
     public LevelRun Run => _run;
+    public Race Race => _race;
 
     /// <summary>Whether the picture shows a level, and not the black or the card before it.</summary>
     public bool ShowsLevel => _screen == GameScreen.Level && !_games[_turn].Watch.OnCard && _console.Ppu.FrameHasBackground;
@@ -1147,7 +1189,9 @@ public partial class Main : Node2D
 
         // The title screen keeps running behind its menu; levels are paused.
         var paused = _menu.IsOpen && _screen != GameScreen.Title;
-        var speed = GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed * (_extras.Portals.Panning ? 3 : 1) : 1);
+        var racing = _race.Playing && _run.Plan?.Kind == RunKind.Race;
+        _race.Tick(_dev.Turbo ? NesFrameTime : delta, racing && ShowsLevel, _menu.IsOpen);
+        var speed = racing ? 1 : GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed * (_extras.Portals.Panning ? 3 : 1) : 1);
 
         if (_dev.Turbo)
         {
@@ -1157,6 +1201,11 @@ public partial class Main : Node2D
         {
             // After a hitch, carry on instead of rushing to catch up.
             _accumulator = Math.Min(_accumulator + (delta * speed), NesFrameTime * 4 * Math.Max(1, speed));
+        }
+
+        if (racing && _race.Waits && ShowsLevel)
+        {
+            _accumulator = 0; // for the start
         }
 
         if (paused)
@@ -1302,6 +1351,11 @@ public partial class Main : Node2D
         if (ShowsLevel)
         {
             _run.Count();
+        }
+
+        if (speed > 0)
+        {
+            _race.Pass(NesFrameTime);
         }
 
         if (_settings["difficulty/inf_lives"] == 1 && !_games[_turn].Comfort.Fair && _screen == GameScreen.Level)
