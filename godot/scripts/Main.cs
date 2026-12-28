@@ -2074,6 +2074,7 @@ public partial class Main : Node2D
 
         for (_pausedTime = _dev.Turbo ? NesFrameTime : Math.Min(_pausedTime + delta, NesFrameTime * 4); _pausedTime >= NesFrameTime; _pausedTime -= NesFrameTime)
         {
+            _console.Cpu.FinishInterrupt();
             _console.Cpu.CallAside(_extras.Code.Address("SoundFrame"));
             SetChannelVolumes();
 

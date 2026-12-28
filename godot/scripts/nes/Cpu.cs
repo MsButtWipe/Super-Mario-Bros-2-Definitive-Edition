@@ -18,6 +18,7 @@ namespace Nescafe
         // Where a routine started with Call returns to; nothing is mapped there
         const ushort CallReturn = 0x4100;
         int _callDepth;
+        int _interrupts; // how many of the game's interrupts are running
 
         enum AddressMode
         {
@@ -192,6 +193,7 @@ namespace Nescafe
             nmiInterrupt = false;
             irqInterrupt = false;
             _callDepth = 0;
+            _interrupts = 0;
         }
 
         /// <summary>
@@ -225,6 +227,23 @@ namespace Nescafe
 
             _callDepth--;
             PC = resume;
+        }
+
+        /// <summary>
+        /// Lets an interrupt that is running come to its end, in no time. A frame
+        /// can end in the middle of the game's sound program, which can't be
+        /// called a second time then, since it is in another bank.
+        /// </summary>
+        public void FinishInterrupt()
+        {
+            _callDepth++; // no other one begins
+
+            for (int i = 0; _interrupts > 0 && i < 30000; i++)
+            {
+                Step();
+            }
+
+            _callDepth--;
         }
 
         /// <summary>
@@ -513,6 +532,7 @@ namespace Nescafe
 
         void Nmi()
         {
+            _interrupts++;
             PushStack16(PC);
             PushStack(GetStatusFlags());
             PC = _memory.Read16(0xFFFA);
@@ -522,6 +542,7 @@ namespace Nescafe
 
         void Irq()
         {
+            _interrupts++;
             PushStack16(PC);
             PushStack(GetStatusFlags());
             PC = _memory.Read16(0xFFFE);
@@ -574,6 +595,7 @@ namespace Nescafe
         // RTI - Return from Interrupt
         void rti(AddressMode mode, ushort address)
         {
+            _interrupts = Math.Max(0, _interrupts - 1);
             SetProcessorFlags(PullStack());
             PC = PullStack16();
         }
