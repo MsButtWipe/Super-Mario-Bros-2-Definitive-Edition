@@ -3,7 +3,7 @@ using System;
 
 namespace Smb2Godot;
 
-public enum RunKind { Story, FullMarathon, LevelMarathon, EggHunt, Race }
+public enum RunKind { Story, FullMarathon, LevelMarathon, EggHunt, Race, Battle }
 
 /// <summary>What the player chose to play in the menu.</summary>
 public sealed record RunPlan(RunKind Kind, int Level = 0, bool Warp = false, bool Continue = false, SharedGame Along = null, int? Character = null)
@@ -25,7 +25,7 @@ public sealed class LevelRun
     private const ushort Lives = 0x04ED, Level = 0x0531, LevelInit = 0x04E7, World = 0x0635;
     private const ushort Continues = 0x05C5;
     private const ushort Contributions = 0x062D;
-    private const byte SafeLives = 4; // shown as 3, and never runs out
+    public const byte SafeLives = 4; // shown as 3, and never runs out
 
     public static readonly string[] ContributionNames = { "mario", "princess", "toad", "luigi" };
 

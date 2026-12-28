@@ -33,7 +33,8 @@ public partial class Online : Node
     private const string Game = "SMB2DE";
     private const byte Version = 3;
     public const int MaxPlayers = 8;
-    private const int MaxOthers = MaxPlayers - 1;
+    private int MaxOthers => RoomFor - 1;
+    private const double QuietTime = 1; // between two packets that only say that this player is in no level
     private const int MaxSprites = 24;
     private const double ConnectTime = 6, HelloTime = 6;
     private const double GoodbyeTime = 0.4; // how long the others get to hear that the host stopped
@@ -49,8 +50,8 @@ public partial class Online : Node
     public const int NameLength = 16;
     public const int ChatLength = 100;
 
-    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7, Race = 8;
-    private const long HostId = 1;
+    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7, Race = 8, Battle = 9;
+    public const long HostId = 1;
 
     public sealed class Other
     {
@@ -115,6 +116,40 @@ public partial class Online : Node
             Send(Race, Hosting ? 0 : HostId, write);
         }
     }
+
+    /// <summary>Something about the battle of 35 players arrived. The first number is who sent it.</summary>
+    public event Action<long, BinaryReader> BattleHeard;
+
+    /// <summary>Says something about the battle to one player, or to everyone with 0.</summary>
+    public void SendBattle(long to, Action<BinaryWriter> write, bool reliable)
+    {
+        if (Connected && (to == 0 ? _others.Count > 0 : _others.ContainsKey(to)))
+        {
+            Send(Battle, to, write, reliable);
+        }
+    }
+
+    private int _roomFor = MaxPlayers;
+
+    /// <summary>How many can be in the room. More only as long as the host is in the battle.</summary>
+    public int RoomFor
+    {
+        get => _roomFor;
+        set
+        {
+            _roomFor = value;
+
+            if (_room != null)
+            {
+                _room.Room = MaxOthers;
+            }
+        }
+    }
+
+    /// <summary>In a battle nobody sees the others in the level itself, and so many would be a lot to send.</summary>
+    public bool Quiet { get; set; }
+    private bool _wasQuiet;
+
     public IReadOnlyList<Line> Lines => _lines;
 
     /// <summary>How this player looks now, or null when not in a level.</summary>
@@ -228,7 +263,7 @@ public partial class Online : Node
         }
 
         // One more than there is room for, to be told that the game is full
-        if (peer.CreateServer(port, MaxOthers + 1) != Error.Ok)
+        if (peer.CreateServer(port, Smb2Godot.Battle.Places) != Error.Ok)
         {
             return false;
         }
@@ -236,7 +271,7 @@ public partial class Online : Node
         (Port, OverWifi) = (port, true);
         _ownAddress = LocalAddress();
         Begin(peer);
-        _answers.StartAnswering(() => (OwnName, Port, _others.Count + 1));
+        _answers.StartAnswering(() => (OwnName, Port, _others.Count + 1, RoomFor));
         return true;
     }
 
@@ -531,9 +566,12 @@ public partial class Online : Node
 
         _send -= delta;
 
-        if (_send <= 0 && _others.Count > 0)
+        var quiet = Quiet || Own == null;
+
+        if (_others.Count > 0 && (_send <= 0 || quiet != _wasQuiet))
         {
-            _send = SendTime;
+            _send = quiet ? QuietTime : SendTime;
+            _wasQuiet = quiet;
             SendOwn();
         }
     }
@@ -566,7 +604,7 @@ public partial class Online : Node
 
     private void SendOwn()
     {
-        var look = Own ?? new Appearance();
+        var look = Quiet || Own == null ? new Appearance() : Own;
 
         Send(State, 0, w =>
         {
@@ -788,6 +826,10 @@ public partial class Online : Node
             else if (kind == Race)
             {
                 RaceHeard?.Invoke(id, reader);
+            }
+            else if (kind == Battle)
+            {
+                BattleHeard?.Invoke(id, reader);
             }
             else if (kind == State)
             {

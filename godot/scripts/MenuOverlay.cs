@@ -16,7 +16,7 @@ public partial class MenuOverlay : Node2D
     public enum Page
     {
         Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Code, Profiles, DeleteProfile, Text,
-        Files, Modes, StoryMode, Marathon, RunType, Levels, Results, Race, RaceCast, RaceVote, RaceDrawn, RaceResult,
+        Files, Modes, StoryMode, Marathon, RunType, Levels, Results, Race, RaceCast, RaceVote, RaceDrawn, RaceResult, Battle, BattleHow, BattleResult,
         Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
 
@@ -314,7 +314,7 @@ public partial class MenuOverlay : Node2D
                 {
                     _items.Add(Item("RESTART RUN", () => PlayRun?.Invoke(run)));
                 }
-                else if (_inLevel && _main.Run.Plan?.Kind != RunKind.Race)
+                else if (_inLevel && _main.Run.Plan?.Kind is not (RunKind.Race or RunKind.Battle))
                 {
                     _items.Add(Item("RESTART LEVEL", () => RestartLevel?.Invoke()));
                 }
@@ -443,6 +443,9 @@ public partial class MenuOverlay : Node2D
             case Page.RaceCast: _items = RaceCastItems(); break;
             case Page.RaceVote: _items = VoteItems(); break;
             case Page.RaceResult: _items = RaceResultItems(); break;
+            case Page.Battle: _items = BattleItems(); break;
+            case Page.BattleHow: _items = new List<MenuItem> { Item("BACK", Back) }; break;
+            case Page.BattleResult: _items = BattleResultItems(); break;
             case Page.Account: _items = AccountItems(); break;
             case Page.AccountForm: _items = FormItems(); break;
             case Page.AccountCode: _items = CodeItems(); break;
@@ -496,6 +499,8 @@ public partial class MenuOverlay : Node2D
             Page.Marathon => "MARATHON",
             Page.Race => "RACE",
             Page.RaceCast => "CHARACTERS",
+            Page.Battle => "35 PLAYER BATTLE",
+            Page.BattleHow => "HOW TO PLAY",
             Page.RunType => "FULL MARATHON",
             Page.Levels when page == Page.Marathon => "SINGLE LEVEL",
             Page.Levels => _choosing == RunKind.EggHunt ? "YOSHI EGG HUNT" : "SINGLE LEVEL",
@@ -550,9 +555,11 @@ public partial class MenuOverlay : Node2D
             case Page.Levels when _choosing == RunKind.Race: GoTo(Page.Race); break;
             case Page.Levels: GoTo(_choosing == RunKind.LevelMarathon ? Page.Marathon : Page.Modes); break;
             case Page.RunType: GoTo(_runLevel == null ? Page.Marathon : Page.Levels); break;
-            case Page.Results or Page.RaceResult: LeaveRun(); break;
+            case Page.Results or Page.RaceResult or Page.BattleResult: LeaveRun(); break;
             case Page.Race: GoTo(Race.Shared ? Page.Local : Net.InRoom ? Page.Online : Page.Modes); break;
             case Page.RaceCast: GoTo(Page.Race); break;
+            case Page.Battle: GoTo(Net.InRoom ? Page.Online : Page.Modes); break;
+            case Page.BattleHow: GoTo(Page.Battle); break;
             case Page.RaceVote: LeaveVote(); break;
             case Page.RaceDrawn: break;
             case Page.AccountForm: _form.Clear(); GoTo(Page.Account); break;
@@ -1389,7 +1396,7 @@ public partial class MenuOverlay : Node2D
 
     /// <summary>Whether the last row leads to the first again. The same menus as in Super Mario Bros. Definitive Edition.</summary>
     private bool GoesAround => _page is Page.Files or Page.Place or Page.Connect or Page.Local or Page.Join or Page.Players or Page.Online or Page.Wifi or Page.Code
-        or Page.Updates or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult || InAccount;
+        or Page.Updates or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult or Page.Battle or Page.BattleResult || InAccount;
 
     private const int LevelColumns = 3;
 
@@ -1692,10 +1699,10 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 66, Page.Race or Page.RaceCast or Page.RaceVote => 50, Page.RaceResult => _items.Count > 3 ? 154 : 166, Page.Modes => 68, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 66, Page.Race or Page.RaceCast or Page.RaceVote or Page.Battle => 50, Page.BattleHow => 200, Page.BattleResult => 154, Page.RaceResult => _items.Count > 3 ? 154 : 166, Page.Modes => 68, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Join or Page.Players or Page.RaceCast && _items.Count > 8 ? 11 : _page is Page.Local or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult ? 13 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
-    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Code or Page.Race or Page.RaceVote or Page.RaceCast || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
+    private int ListSpacing => _page is Page.Join or Page.Players or Page.RaceCast && _items.Count > 8 ? 11 : _page is Page.Local or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult or Page.Battle or Page.BattleResult ? 13 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
+    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Code or Page.Race or Page.Battle or Page.RaceVote or Page.RaceCast || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -1877,7 +1884,7 @@ public partial class MenuOverlay : Node2D
     /// <summary>Who is who: names, bubbles, and players who are out of the picture.</summary>
     private void DrawPlayers()
     {
-        var corner = new Vector2(_main.NesLeft - Position.X, 0);
+        var corner = new Vector2(_main.PictureLeft + _main.NesLeft - Position.X, 0);
         var away = new List<Marker>();
 
         foreach (var mark in _main.Marks)
@@ -2092,6 +2099,7 @@ public partial class MenuOverlay : Node2D
             case Page.Levels: DrawLevels(); break;
             case Page.Results: DrawResults(); break;
             case Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceDrawn or Page.RaceResult: DrawRacePage(); break;
+            case Page.Battle or Page.BattleHow or Page.BattleResult: DrawBattlePage(); break;
             case var _ when InAccount: DrawAccount(); break;
             case Page.Updates: DrawUpdates(); break;
             case Page.Profiles or Page.DeleteProfile: DrawProfiles(); break;

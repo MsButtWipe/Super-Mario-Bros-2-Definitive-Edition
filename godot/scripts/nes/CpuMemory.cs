@@ -92,6 +92,17 @@ namespace Nescafe
 
         public ushort[] SpriteTag { get; } = new ushort[64];
 
+        /// <summary>Object slots, one bit for each, that are drawn in grey: enemies that somebody else sent.</summary>
+        public int GreySlots { get; set; }
+
+        /// <summary>Set in the tag of their sprites.</summary>
+        public const int GreyTag = 0x4000;
+
+        private static readonly byte[] Greys = { 0x0F, 0x00, 0x10, 0x30 };
+
+        /// <summary>The grey that is about as bright as a color of the NES.</summary>
+        public static byte Grey(byte color) => (color & 15) >= 13 ? (byte)0x0F : color == 0 ? (byte)0 : Greys[(color >> 4) & 3];
+
         /// <summary>
         /// The eyes of the player are a sprite of their own, in any place of the
         /// sprite table (-1 if there is none). They belong right to the rest of
@@ -130,6 +141,7 @@ namespace Nescafe
             Array.Clear(_internalRam, 0, _internalRam.Length);
             Array.Clear(SpriteX, 0, SpriteX.Length);
             Array.Clear(SpriteTag, 0, SpriteTag.Length);
+            GreySlots = 0;
             Array.Clear(SpriteLift, 0, SpriteLift.Length);
             SpriteBase = null;
             LiftNow = 0;
@@ -263,7 +275,7 @@ namespace Nescafe
                     var sprite = (addressIndex & 0xFF) >> 2;
                     SpriteTag[sprite] =
                         sprite is >= 8 and < 12 ? PlayerTag() :
-                        slot < 9 ? (ushort)(_internalRam[0x90 + slot] | (_internalRam[0x51 + slot] << 8)) : (ushort)0;
+                        slot < 9 ? (ushort)(_internalRam[0x90 + slot] | (_internalRam[0x51 + slot] << 8) | ((GreySlots >> slot & 1) * GreyTag)) : (ushort)0;
 
                     if (sprite is < 8 or >= 12)
                     {

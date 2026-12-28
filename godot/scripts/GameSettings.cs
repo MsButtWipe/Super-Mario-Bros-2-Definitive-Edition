@@ -110,6 +110,9 @@ public sealed class GameSettings
         ("race", "bots", 7, 7),
         ("race", "strength", 1, 2),
         ("race", "character", 0, 3),
+        ("battle", "strength", 1, 2),
+        ("battle", "character", 0, 3),
+        ("battle", "previews", 1, 2),
         ("visuals", "level_timer", 0, 1),
         ("visuals", "extra_hud", 0, 1),
         ("visuals", "show_buttons", 0, 1),
@@ -492,7 +495,7 @@ public sealed class GameSettings
         Apply();
     }
 
-    private bool _fine;
+    private bool _fine, _everyone, _tall;
 
     /// <summary>Whether the picture has more pixels than usual, as with a view for each of four players.</summary>
     public bool Fine
@@ -507,6 +510,23 @@ public sealed class GameSettings
         }
     }
 
+    /// <summary>Whether there has to be room for the other players of a battle, beside the level or above it.</summary>
+    public bool Everyone
+    {
+        set
+        {
+            var tall = _window.Size.Y > _window.Size.X;
+
+            if (_everyone != value || (value && _tall != tall))
+            {
+                (_everyone, _tall) = (value, tall);
+                Apply();
+            }
+        }
+    }
+
+    private static readonly Vector2I Beside = new(426, 240), Above = new(256, 375);
+
     /// <summary>Applies everything except the window's mode and size.</summary>
     public void Apply()
     {
@@ -514,7 +534,7 @@ public sealed class GameSettings
         var size = this["video/size"];
         var smooth = this["video/visuals"] == 1 || this["visuals/scanlines"] > 0 || _fine; // these need the window's own pixels
 
-        _window.ContentScaleSize = Sizes[size];
+        _window.ContentScaleSize = _everyone ? _tall ? Above : Beside : Sizes[size];
         _window.ContentScaleAspect = size == 2 ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
         _window.ContentScaleStretch = this["video/scaling"] == 0
             ? Window.ContentScaleStretchEnum.Integer

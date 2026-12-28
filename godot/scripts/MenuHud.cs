@@ -66,6 +66,11 @@ public partial class MenuOverlay
             DrawRace(view);
         }
 
+        if (_main.Run.Plan?.Kind == RunKind.Battle)
+        {
+            DrawBattle(view);
+        }
+
         var run = _main.Run;
         var y = view.Position.Y + 8 + (_settings["video/show_fps"] == 1 ? 11 : 0) + (_main.ShowsPauseButton ? 18 : _main.TouchControls.CoveredTop(false));
 

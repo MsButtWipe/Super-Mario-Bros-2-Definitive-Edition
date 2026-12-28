@@ -23,7 +23,7 @@ public partial class WifiGames : Node
     private const double LookEvery = 2;
     private const ulong ForgetAfter = 7000; // milliseconds
 
-    public sealed record Found(string Id, string Name, int Players, string Address, int Port);
+    public sealed record Found(string Id, string Name, int Players, int Room, string Address, int Port);
 
     private sealed class Answer
     {
@@ -34,7 +34,7 @@ public partial class WifiGames : Node
     private readonly Dictionary<string, Answer> _games = new();
     private readonly PacketPeerUdp _socket = new();
     private readonly Stack<string> _toAsk = new();
-    private Func<(string Name, int Port, int Players)> _about;
+    private Func<(string Name, int Port, int Players, int Room)> _about;
     private string _id = "";
     private double _lookWait;
 
@@ -54,7 +54,7 @@ public partial class WifiGames : Node
     private string Here => Loopback ? "127.0.0.1" : "*";
 
     /// <summary>The host can be found from now on. If another host on this device is in the way, only the code is left.</summary>
-    public void StartAnswering(Func<(string Name, int Port, int Players)> about)
+    public void StartAnswering(Func<(string Name, int Port, int Players, int Room)> about)
     {
         Stop();
         _about = about;
@@ -224,7 +224,7 @@ public partial class WifiGames : Node
             if (kind == "find")
             {
                 var about = _about();
-                Send(new() { ["t"] = "here", ["id"] = _id, ["name"] = about.Name, ["port"] = about.Port, ["n"] = about.Players }, address, port);
+                Send(new() { ["t"] = "here", ["id"] = _id, ["name"] = about.Name, ["port"] = about.Port, ["n"] = about.Players, ["room"] = about.Room }, address, port);
             }
 
             return;
@@ -246,7 +246,7 @@ public partial class WifiGames : Node
         }
 
         var name = Online.Clean(Text(message, "name"), Online.NameLength);
-        var game = new Found(id, name == "" ? "HOST" : name, Math.Clamp(Number(message, "n"), 1, Online.MaxPlayers), address, at);
+        var game = new Found(id, name == "" ? "HOST" : name, Math.Clamp(Number(message, "n"), 1, Battle.Places), Math.Clamp(Number(message, "room"), Online.MaxPlayers, Battle.Places), address, at);
         _games[id] = new Answer { Game = game, Seen = Time.GetTicksMsec() };
 
         if (known?.Game != game)

@@ -37,6 +37,10 @@ public static class PixelArt
         ["hud_life"] = new[] { "k000000 rd82800 wfefefe sfefefe", "k000000 re01818 wf8f8f8 sf8d8a8", "k000000 rf03028 wffffff sffe0b0" },
         ["hud_coin"] = new[] { "k000000 yf0bc3c wfefefe s886600", "k000000 yf8c020 wf8f8c0 sc07800", "k000000 yffd038 wffffd0 sd89010" },
         ["hud_cherry"] = new[] { "k000000 rd82800 sd82800 wfefefe g00a800", "k000000 re02020 s981010 wf8c8c8 g20a030", "k000000 rf83840 sb82028 wffd8d8 g40c048" },
+        ["item_mushroom"] = new[] { "k000000 rd82800 wfefefe sf0bc3c", "k000000 re01818 wf8f8f8 sf8d8a8", "k000000 rf03028 wffffff sffe0b0" },
+        ["item_star"] = new[] { "k000000 yf0bc3c wfefefe s886600", "k000000 yf8c020 wf8f8c0 sc07800", "k000000 yffd038 wffffd0 sd89010" },
+        ["item_watch"] = new[] { "k000000 rd82800 wfefefe sbcbcbc", "k000000 re02020 wf8f8f8 sa8b0c0", "k000000 rf83840 wffffff sb0b8d0" },
+        ["item_pow"] = new[] { "k000000 b0058f8 wfefefe s0000bc", "k101040 b3868e0 wf8f8f8 s203890", "k101848 b4880f8 wffffff s2850b0" },
         ["hud_clock"] = new[] { "k000000 wfefefe", "k000000 wf8f8f8", "k000000 wffffff" },
         // Take the color of the player they point to: only the light and dark of it is here
         ["marker"] = new[] { "k000000 rffffff sffffff yffffff", "k000000 rf0f0f0 s989898 yffffff", "k303030 re8e8e8 sb0b0b0 yffffff" },
@@ -50,6 +54,74 @@ public static class PixelArt
 
     private static readonly Dictionary<string, string[]> Art = new()
     {
+        ["item_mushroom"] = new[]
+        {
+            "....kkkkkk....",
+            "..kkrrwwrrkk..",
+            ".krrrwwwwrrrk.",
+            ".krrrwwwwrrrk.",
+            "krwwrrwwrrwwrk",
+            "kwwwwrrrrwwwwk",
+            "kwwwwrrrrwwwwk",
+            "krwwrrrrrrwwrk",
+            "krrkkkkkkkkrrk",
+            ".kkssksskksskk",
+            "..ksskssksssk.",
+            "..kssssssssk..",
+            "..kssssssssk..",
+            "...kkkkkkkk...",
+        },
+        ["item_star"] = new[]
+        {
+            "......kk......",
+            ".....kyyk.....",
+            ".....kyyk.....",
+            "....kywyyk....",
+            "kkkkkwyyykkkkk",
+            "kywyyyyyyyyysk",
+            ".kyyykyykyysk.",
+            "..kyykyykysk..",
+            "..kyyyyyyysk..",
+            "..kyyyyyyysk..",
+            ".kyyyyyyyyysk.",
+            ".kyyyskksyysk.",
+            "kyyskk..kkyysk",
+            "kkkk......kkkk",
+        },
+        ["item_watch"] = new[]
+        {
+            ".....kkkk.....",
+            ".....krrk.....",
+            "......kk......",
+            "....kkkkkk....",
+            "..kksssssskk..",
+            ".kswwwkwwwwsk.",
+            ".kwwwwkwwwwwk.",
+            "kswwwwkwwwwwsk",
+            "kswwwwkkkkwwsk",
+            "kswwwwwwwwwwsk",
+            ".kwwwwwwwwwwk.",
+            ".kswwwwwwwwsk.",
+            "..kksssssskk..",
+            "....kkkkkk....",
+        },
+        ["item_pow"] = new[]
+        {
+            "kkkkkkkkkkkkkk",
+            "kbbbbbbbbbbbsk",
+            "kbbbbbbbbbbbsk",
+            "kwwwbwwwbwbwsk",
+            "kwbwbwbwbwbwsk",
+            "kwwwbwbwbwbwsk",
+            "kwbbbwbwbwwwsk",
+            "kwbbbwwwbwbwsk",
+            "kbbbbbbbbbbbsk",
+            "kbbbbbbbbbbbsk",
+            "kbbbbbbbbbbbsk",
+            "kbbbbbbbbbbbsk",
+            "kssssssssssssk",
+            "kkkkkkkkkkkkkk",
+        },
         // Beside the numbers of the modern HUD
         ["hud_life"] = new[]
         {

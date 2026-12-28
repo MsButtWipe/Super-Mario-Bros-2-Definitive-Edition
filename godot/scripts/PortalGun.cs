@@ -229,10 +229,10 @@ public sealed class PortalGun
         return column is < -16 or > 31 || row < 0 || row >= pages * 15 ? null : TallLevel.Tile(ram, row / 15, row % 15, column);
     }
 
-    private static bool IsSolid(byte? tile) => tile is { } t && (t & 0x3F) >= (t >> 6) switch { 0 => 0x18, 1 => 0x29, 2 => 0x18, _ => 0x15 };
+    public static bool IsSolid(byte? tile) => tile is { } t && (t & 0x3F) >= (t >> 6) switch { 0 => 0x18, 1 => 0x29, 2 => 0x18, _ => 0x15 };
 
     /// <summary>Whether someone can stand on it, even if they can go up through it.</summary>
-    private static bool IsFloor(byte? tile) => tile is { } t && (t & 0x3F) >= (t >> 6) switch { 0 => 0x12, 1 => 0x20, 2 => 0x11, _ => 0x0A };
+    public static bool IsFloor(byte? tile) => tile is { } t && (t & 0x3F) >= (t >> 6) switch { 0 => 0x12, 1 => 0x20, 2 => 0x11, _ => 0x0A };
 
     /// <summary>What the game finds in a place, for whoever is in a portal.</summary>
     private void Look()

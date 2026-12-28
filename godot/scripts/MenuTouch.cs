@@ -42,7 +42,7 @@ public partial class MenuOverlay
 
     /// <summary>The side with the buttons, or 0 for the normal list. On a narrow picture there is no room beside the page.</summary>
     private int ButtonsAt => Touch.Wanted && ButtonsWidth >= LeastWidth
-        && ShownPage is not (Page.Pause or Page.Character or Page.Settings or Page.Modifiers or Page.Achievements or Page.Levels or Page.Text or Page.Credits or Page.Counts or Page.Players or Page.RaceDrawn) ? _settings["touch/menu_side"] : 0;
+        && ShownPage is not (Page.Pause or Page.Character or Page.Settings or Page.Modifiers or Page.Achievements or Page.Levels or Page.Text or Page.Credits or Page.Counts or Page.Players or Page.RaceDrawn or Page.BattleHow) ? _settings["touch/menu_side"] : 0;
 
     /// <summary>How far the rest of the page moves aside for the buttons.</summary>
     public float PageShift

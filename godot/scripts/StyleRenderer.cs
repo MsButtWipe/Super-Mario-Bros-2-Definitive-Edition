@@ -587,7 +587,24 @@ public sealed partial class StyleRenderer
 
     private void DrawSprite(int chr, int x, int y, byte flags, ushort tag, int half)
     {
-        var look = _pack.Find(chr, tag & 0xFF, (tag >> 8) & 0x7F, flags & 3, flags >> 6, half, out var turn);
+        _grey = (tag & 0xC000) == CpuMemory.GreyTag;
+        DrawObject(chr, x, y, flags, tag, half);
+        _grey = false;
+    }
+
+    private bool _grey; // for enemies that somebody else sent
+
+    /// <summary>A color as bright as this one, without the color.</summary>
+    private static int Grey(int rgb)
+    {
+        var (a, b, c) = (rgb & 0xFF, (rgb >> 8) & 0xFF, (rgb >> 16) & 0xFF);
+        var light = Math.Min(255, ((a + (b * 2) + c) / 4) + 16);
+        return (rgb & ~0xFFFFFF) | light | (light << 8) | (light << 16);
+    }
+
+    private void DrawObject(int chr, int x, int y, byte flags, ushort tag, int half)
+    {
+        var look = _pack.Find(chr, tag & 0xFF, (tag >> 8) & 0x3F, flags & 3, flags >> 6, half, out var turn);
         var behind = (flags & 0x20) != 0;
 
         if (look == null)
@@ -776,7 +793,7 @@ public sealed partial class StyleRenderer
 
         if (overAll || ((_content[at] & InFront) == 0 && (!behind || (_content[at] & Level) == 0)))
         {
-            _pixels[at] = rgb;
+            _pixels[at] = _grey ? Grey(rgb) : rgb;
 
             if (!overAll)
             {

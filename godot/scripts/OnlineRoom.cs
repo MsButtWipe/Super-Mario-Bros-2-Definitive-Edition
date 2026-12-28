@@ -53,7 +53,7 @@ public partial class OnlineRoom : Node
     public event Action<WebRtcMultiplayerPeer> PeerMade;
 
     /// <summary>How many may be in the room, without the host.</summary>
-    public int Room { get; init; } = 8;
+    public int Room { get; set; } = 8;
 
     /// <summary>Another server for the first messages, for tests. "" is none at all.</summary>
     public static string OtherServer { get; set; }

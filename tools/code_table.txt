@@ -184,3 +184,6 @@ SubspaceTile=DoSubspaceTileRemap
 
 # The scene after Wart, once everything is set up for it
 ?AfterWart=FreeSubconsScene_JumpingLoop
+
+# The 35 player battle: getting an enemy in slot X ready, whose type is in A
+?InitEnemy=InitializeEnemy

@@ -78,7 +78,7 @@ public partial class MenuOverlay
 
         foreach (var game in Net.Finder.Games)
         {
-            items.Add(new MenuItem { Id = game.Id, Label = "JOIN", Value = () => $"{game.Name} {game.Players}/{Online.MaxPlayers}", Letters = 21, Activate = () => Join(game.Address, game.Port) });
+            items.Add(new MenuItem { Id = game.Id, Label = "JOIN", Value = () => $"{game.Name} {game.Players}/{game.Room}", Letters = 21, Activate = () => Join(game.Address, game.Port) });
         }
 
         items.Add(Item("BACK", Back));
@@ -115,6 +115,7 @@ public partial class MenuOverlay
         if (Net.Hosting)
         {
             items.Add(Item("RACE", () => OpenRace()));
+            items.Add(Item("35 PLAYER BATTLE", OpenBattle));
             void Change() => Net.SetOthersPick(!Net.OthersPick);
             items.Add(new() { Label = "OTHERS PICK SAVE", Value = () => OnOff[Net.OthersPick ? 1 : 0], Activate = Change, Adjust = _ => Change() });
 
@@ -292,10 +293,12 @@ public partial class MenuOverlay
         DrawNote(_netError != "" ? OnlineErrorText(_netError) : note, y, _netError != "" ? WarningColor : DimColor);
     }
 
+    private const int NamesShown = 8;
+
     private string RoomNote()
     {
         var names = Net.Others.Select(o => o.Look.Place != 0 && o.Level is { } level ? $"{o.Name} {Levels.Name(level)}" : o.Name).Prepend(Net.OwnName).ToList();
-        var players = $"PLAYERS {names.Count} OF {Online.MaxPlayers}: {string.Join(", ", names)}";
+        var players = $"PLAYERS {names.Count} OF {Math.Max(names.Count, Net.RoomFor)}: {string.Join(", ", names.Take(NamesShown))}{(names.Count > NamesShown ? $" +{names.Count - NamesShown}" : "")}";
 
         if (Net.Hosting && Net.OverWifi && names.Count == 1)
         {

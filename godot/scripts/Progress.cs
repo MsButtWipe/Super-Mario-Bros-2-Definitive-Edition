@@ -21,7 +21,7 @@ public sealed class Progress
     /// <summary>What the three save files of a profile have in common.</summary>
     public static readonly string[] ForAll = { Accounts.SessionFile, CloudSaves.ChoicesFile, CloudSaves.SettingsFile, CloudSaves.ModsFile };
 
-    private static readonly string[] Kinds = { "story", "challenge", "egg_hunt", "marathon", "achievements" };
+    private static readonly string[] Kinds = { "story", "challenge", "egg_hunt", "marathon", "achievements", "battle" };
 
     private readonly Dictionary<string, Dictionary<string, int>> _files = new();
 

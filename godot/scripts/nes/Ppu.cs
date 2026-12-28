@@ -528,6 +528,13 @@ namespace Nescafe
             }
         }
 
+        byte SpriteColor(byte pixel, int index)
+        {
+            byte color = LookupSpriteColor(pixel);
+            int tag = _oamTag[(_spriteIndicies[index] + (_oamAddr / 4)) & 63];
+            return (tag & 0xC000) == CpuMemory.GreyTag ? CpuMemory.Grey(color) : color;
+        }
+
         void RenderPixel()
         {
             // Get pixel data (4 bits of tile shift register as specified by x)
@@ -545,7 +552,7 @@ namespace Nescafe
             if (bgColorNum == 0)
             {
                 if (spriteColorNum == 0) color = LookupBackgroundColor(bgPixelData);
-                else color = LookupSpriteColor(spritePixelData);
+                else color = SpriteColor(spritePixelData, spriteScanlineIndex);
             }
             else
             {
@@ -558,7 +565,7 @@ namespace Nescafe
                     // Get sprite priority
                     int priority = (_sprites[(spriteScanlineIndex * 4) + 2] >> 5) & 1;
                     if (priority == 1) color = LookupBackgroundColor(bgPixelData);
-                    else color = LookupSpriteColor(spritePixelData);
+                    else color = SpriteColor(spritePixelData, spriteScanlineIndex);
                 }
             }
 

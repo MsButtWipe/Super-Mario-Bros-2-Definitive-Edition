@@ -248,6 +248,7 @@ public partial class Main : Node2D
         _race.Changed += _menu.OnRaceChanged;
         _race.Enter += StartRace;
         _race.TimeUp += () => { _run.Finish(); ShowResults(); };
+        SetUpBattle();
         AddChild(_online);
 
         SetupAudio();
@@ -394,6 +395,12 @@ public partial class Main : Node2D
         var plan = _run.Plan;
         var name = Levels.Name(plan.Level);
 
+        if (plan.Kind == RunKind.Battle)
+        {
+            EndBattleLevel();
+            return;
+        }
+
         if (plan.Kind == RunKind.Race)
         {
             if (!_race.Shared)
@@ -446,6 +453,7 @@ public partial class Main : Node2D
     private void ReturnToTitle(MenuOverlay.Page page)
     {
         _race.Leave();
+        _battle.Leave();
         PowerOn();
         Boot(31);
         _menu.OpenTitle(TitleImage(), page);
@@ -586,6 +594,7 @@ public partial class Main : Node2D
         var game = new Game(console, new WideRenderer(console, NesPalette), wide, party, new TurnWatch(console, code), run, comfort, extras);
         var players = new OnlinePlayers(console, code, party, _online, run) { Look = () => extras.Moveset.Look };
         _ = new RaceTrack(console, code, party, run, _race, players);
+        _field = new BattleField(console, code, wide, run, _battle);
         run.LevelBegun += OnLevelBegun;
         extras.Reached += OnReached;
         game.Party.Won += player =>
@@ -1154,9 +1163,17 @@ public partial class Main : Node2D
 
         var visible = GetViewport().GetVisibleRect().Size;
         var width = Math.Max(256, (int)Math.Ceiling(visible.X));
-        _origin = new Vector2(0, Math.Max(0, (int)(visible.Y - 240) / 2));
+        var free = Math.Max(0, (int)(visible.Y - 240));
+        _origin = new Vector2(0, free / 2);
+
+        if (ShowsEveryone)
+        {
+            _origin = new Vector2((width - 256) / 2, width - 256 < 80 ? Math.Min(free, TallTop) : free / 2);
+        }
+
         _menu.Position = new Vector2((width - 256) / 2, _origin.Y);
         _menu.ViewSize = new Vector2(width, visible.Y);
+        width = ShowsEveryone ? 256 : width;
 
         _extra = width - 256;
         PrepareSplit(new Vector2(width, 240));
@@ -1191,7 +1208,8 @@ public partial class Main : Node2D
         var paused = _menu.IsOpen && _screen != GameScreen.Title;
         var racing = _race.Playing && _run.Plan?.Kind == RunKind.Race;
         _race.Tick(_dev.Turbo ? NesFrameTime : delta, racing && ShowsLevel, _menu.IsOpen);
-        var speed = racing ? 1 : GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed * (_extras.Portals.Panning ? 3 : 1) : 1);
+        TickBattle(_dev.Turbo ? NesFrameTime : delta);
+        var speed = racing || InBattle ? 1 : GameSettings.FastForwardMultipliers[_settings["gameplay/fast_forward"]] * (_screen == GameScreen.Level ? _extras.Modifiers.Speed * (_extras.Portals.Panning ? 3 : 1) : 1);
 
         if (_dev.Turbo)
         {
@@ -1350,6 +1368,7 @@ public partial class Main : Node2D
 
         if (ShowsLevel)
         {
+            _field.Tick();
             _run.Count();
         }
 
@@ -1571,6 +1590,12 @@ public partial class Main : Node2D
         {
             _menu.OpenChat(true);
             BlockHeldButtons();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (UseBattle(@event))
+        {
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -2132,6 +2157,9 @@ public partial class Main : Node2D
     public Extras Extras => _extras;
     public YoshiHunt Hunt => _hunt;
     public int NesLeft => _renderer.NesLeft;
+
+    /// <summary>Where the game's picture begins, if there is something beside it.</summary>
+    public float PictureLeft => _origin.X;
     public GameSettings Settings => _settings;
     public int BlackFrames { get; private set; }
     public int AudioGaps => _playback?.GetSkips() ?? 0;

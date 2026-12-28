@@ -110,6 +110,7 @@ public partial class MenuOverlay
         Item("YOSHI EGG HUNT", () => OpenLevels(RunKind.EggHunt), "FIND BOTH HIDDEN EGGS"),
         Item("MARATHON", () => OpenMarathon(), "RACE AGAINST\nTHE CLOCK"),
         Item("RACE", () => OpenRace(), "FASTER THAN THE OTHERS\nTHROUGH ANY LEVEL"),
+        Item("35 PLAYER BATTLE", OpenBattle, "THE LAST ONE STANDING\nWINS"),
         Item("BACK", Back),
     };
 
@@ -250,6 +251,12 @@ public partial class MenuOverlay
             return;
         }
 
+        if (_main.Run.Plan?.Kind == RunKind.Battle)
+        {
+            LeaveBattle();
+            return;
+        }
+
         Leave?.Invoke(PageOf(_main.Run.Plan) is var page and not Page.Title ? page : Net.InRoom ? Page.Online : Page.Title);
     }
 
@@ -259,6 +266,7 @@ public partial class MenuOverlay
         RunKind.FullMarathon or RunKind.LevelMarathon => Page.Marathon,
         RunKind.EggHunt => Page.Levels,
         RunKind.Race => Page.Race,
+        RunKind.Battle => Page.Battle,
         _ => Page.Title,
     };
 

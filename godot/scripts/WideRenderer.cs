@@ -690,7 +690,8 @@ public sealed partial class WideRenderer
 
                     if ((content & Taken) == 0 && ((flags & 0x20) == 0 || (content & Solid) == 0))
                     {
-                        _row[at] = _console.Ppu.FramePalette[0x10 | ((flags & 3) * 4) | color];
+                        var shown = _console.Ppu.FramePalette[0x10 | ((flags & 3) * 4) | color];
+                        _row[at] = (ppu.FrameOamTag[i] & 0xC000) == CpuMemory.GreyTag ? CpuMemory.Grey(shown) : shown;
                         _content[at] |= Shown;
                     }
                 }
