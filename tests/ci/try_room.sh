@@ -7,4 +7,4 @@ HOME="$(mktemp -d)" "$G" $ALL --frames 2100 --state 1800:0 --host-room 200 > "$R
 HOME="$(mktemp -d)" "$G" $ALL --frames 1900 --state 1800:0 --join-room 600:ABC234 > "$R/room_guest.log" 2>&1
 wait $HOST  # Its last lines are only written when it ends
 grep -h STATE "$R"/room_*.log
-grep -q "others=1" "$R/room_guest.log" && grep -q "others=1" "$R/room_host.log" && echo "room: they met" || { echo "ROOM FAILED"; tail -15 "$R"/room_*.log; exit 1; }
+grep -q "others=1" "$R/room_guest.log" && grep -q "others=1" "$R/room_host.log" && echo "room: they met" || { echo "ROOM FAILED"; tail -n 15 "$R"/room_*.log; exit 1; }

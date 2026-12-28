@@ -2179,6 +2179,12 @@ public partial class MenuOverlay : Node2D
                 label += ": " + (value == "" ? "-" : HasBigButtons ? set : Fit(set, Math.Max(room, 6), i == _selected));
             }
 
+            // Where both don't fit, the question alone will do.
+            if (!HasBigButtons && i == _sure && label.Length > 24 && _items[i].Value?.Invoke() is { Length: > 0 } question)
+            {
+                label = Language.T(question);
+            }
+
             if (!HasBigButtons)
             {
                 label = Fit(label, 28, i == _selected);

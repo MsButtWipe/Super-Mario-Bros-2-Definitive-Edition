@@ -360,7 +360,7 @@ public partial class MenuOverlay
 
         if (!Maker.InJar && level.Areas.Count > 1)
         {
-            items.Add(Careful("DELETE THIS AREA", () =>
+            items.Add(Careful("DELETE AREA", () =>
             {
                 var gone = Maker.AreaNow;
                 level.Areas.RemoveAt(gone);
@@ -430,7 +430,7 @@ public partial class MenuOverlay
             case Page.Editor:
                 DrawCentered("LEVEL EDITOR", 30, SelectedColor);
                 DrawList();
-                DrawNote(HasBigButtons ? "TAP TO PLACE. THE HAND MOVES THE VIEW." : "LEFT CLICK PLACES, RIGHT CLICK ERASES, MIDDLE CLICK PICKS UP. THE KEYS WASD MOVE THE VIEW, Q AND E CHANGE THE PART.", bottom, DimColor);
+                DrawNote(HasBigButtons ? "TAP TO PLACE. THE HAND MOVES THE VIEW." : _main.Editor.ByPad ? "A PLACES, B ERASES, X PICKS UP. LB AND RB CHANGE THE PART, Y THE GROUP, L3 THE TOOL. R3 UNDOES." : "LEFT CLICK PLACES, RIGHT CLICK ERASES, MIDDLE CLICK PICKS UP. THE KEYS WASD MOVE THE VIEW, Q AND E CHANGE THE PART.", bottom, DimColor);
                 break;
 
             case Page.EditorLevel:

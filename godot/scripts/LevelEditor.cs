@@ -287,8 +287,12 @@ public partial class LevelEditor : Node2D
         }
     }
 
-    private static float Stick(JoyAxis axis) => Input.GetConnectedJoypads().Select(pad => Input.GetJoyAxis(pad, axis)).FirstOrDefault(v => Math.Abs(v) > 0.3f);
-    private static int Pad(JoyButton less, JoyButton more) => Input.GetConnectedJoypads().Sum(pad => (Input.IsJoyButtonPressed(pad, more) ? 1 : 0) - (Input.IsJoyButtonPressed(pad, less) ? 1 : 0));
+    /// <summary>Whether a controller was used last, and not the mouse.</summary>
+    public bool ByPad => _byPad;
+
+    private static IEnumerable<int> Pads => Input.GetConnectedJoypads().DefaultIfEmpty(0);
+    private static float Stick(JoyAxis axis) => Pads.Select(pad => Input.GetJoyAxis(pad, axis)).FirstOrDefault(v => Math.Abs(v) > 0.3f);
+    private static int Pad(JoyButton less, JoyButton more) => Pads.Sum(pad => (Input.IsJoyButtonPressed(pad, more) ? 1 : 0) - (Input.IsJoyButtonPressed(pad, less) ? 1 : 0));
 
     private void MovePad(double delta)
     {
