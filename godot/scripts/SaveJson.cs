@@ -17,6 +17,7 @@ namespace Smb2Godot;
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(Accounts.Session))]
 [JsonSerializable(typeof(PackedFiles))]
+[JsonSerializable(typeof(CustomLevel))]
 [JsonSerializable(typeof(PackedGhost))]
 internal sealed partial class SaveJson : JsonSerializerContext
 {

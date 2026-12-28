@@ -65,6 +65,7 @@ public sealed class DevTools
                 case "--notch": Insets = args[++i].Split(',').Select(int.Parse).ToArray() is var sides ? new Vector2(sides[0], sides[1]) : null; break;
                 case "--type": AddTyping(args[++i]); break;
                 case "--play": AddPlay(args[++i]); break;
+                case "--level": AddLevel(args[++i]); break;
                 case "--together": AddTogether(args[++i]); break;
                 case "--room-server": OnlineRoom.OtherServer = args[++i]; break;
                 case "--room-code": OnlineRoom.OtherCode = args[++i]; break;
@@ -124,6 +125,14 @@ public sealed class DevTools
         var parts = text.Split(':', ',');
         var plan = parts.Length < 3 ? new RunPlan(RunKind.Story) : new RunPlan(Enum.Parse<RunKind>(parts[1]), int.Parse(parts[2]));
         _script.Add((int.Parse(parts[0]), main => main.StartRunNow(plan)));
+    }
+
+    /// <summary>FRAME:FILE plays a level from the editor, or a new one without a file.</summary>
+    private void AddLevel(string text)
+    {
+        var parts = text.Split(':', 2);
+        var level = parts[1] == "" ? CustomLevel.New() : CustomLevels.Load(parts[1]) ?? throw new ArgumentException("No level in " + parts[1]);
+        _script.Add((int.Parse(parts[0]), main => main.StartRunNow(new RunPlan(RunKind.Custom, Levels.At(level.World, 0), Character: 0, Custom: level))));
     }
 
     private void AddKey(string text)

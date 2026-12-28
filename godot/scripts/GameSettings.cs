@@ -110,6 +110,8 @@ public sealed class GameSettings
         ("race", "bots", 7, 7),
         ("race", "strength", 1, 2),
         ("race", "character", 0, 3),
+        ("custom", "grid", 1, 1),
+        ("custom", "character", 0, 3),
         ("battle", "strength", 1, 2),
         ("battle", "character", 0, 3),
         ("battle", "previews", 1, 2),

@@ -111,10 +111,10 @@ public sealed partial class StyleRenderer
     {
         if (ram.Read(InSubspaceOrJar) == 1)
         {
-            return _pack.Areas.GetValueOrDefault((ram.Read(CurrentLevel) * 16) + Jar) ?? _pack.Areas.GetValueOrDefault(AnyJar);
+            return _pack.Areas.GetValueOrDefault((ram.Shown & ~15) + Jar) ?? _pack.Areas.GetValueOrDefault(AnyJar);
         }
 
-        return _pack.Areas.GetValueOrDefault((ram.Read(CurrentLevel) * 16) + ram.Read(CurrentArea));
+        return _pack.Areas.GetValueOrDefault(ram.Shown);
     }
 
     private void SetSize(int width)
@@ -153,7 +153,7 @@ public sealed partial class StyleRenderer
             }
         }
 
-        var jar = ram.Read(InSubspaceOrJar) == 1 || Array.IndexOf(StylePack.JarAreas, (ram.Read(CurrentLevel) * 16) + ram.Read(CurrentArea)) >= 0;
+        var jar = ram.Read(InSubspaceOrJar) == 1 || Array.IndexOf(StylePack.JarAreas, ram.Shown) >= 0;
         var scenery = ShowScenery || jar;
 
         // Without a wall behind it, a room is as dark as on the NES.
@@ -256,6 +256,7 @@ public sealed partial class StyleRenderer
         var placed = Style == Styles.Advance && Placed?.Length == area.Map.Length && _console.CpuMemory.Read(InSubspaceOrJar) != 1;
         var started = placed ? Placed : area.Original;
         var map = placed ? area.Map : area.NesMap;
+        var made = _console.CpuMemory.Look != null; // its blocks are nowhere in the map of this look
 
         for (var column = left >> 4; column << 4 < left + _width; column++)
         {
@@ -263,7 +264,7 @@ public sealed partial class StyleRenderer
             {
                 var row = tall ? Math.Max(0, line) : ((line % 15) + 15) % 15;
                 var (block, place, mirrored) = tileAt(column, row);
-                var id = place >= 0 && place < started.Length && started[place] == block ? map[place] : area.Usual[block];
+                var id = !made && place >= 0 && place < started.Length && started[place] == block ? map[place] : area.Usual[block];
 
                 if (placed && block == StylePack.WoodWall)
                 {

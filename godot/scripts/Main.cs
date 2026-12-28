@@ -249,6 +249,7 @@ public partial class Main : Node2D
         _race.Enter += StartRace;
         _race.TimeUp += () => { _run.Finish(); ShowResults(); };
         SetUpBattle();
+        SetUpEditor(font);
         AddChild(_online);
 
         SetupAudio();
@@ -335,7 +336,7 @@ public partial class Main : Node2D
 
         StartConsole(_rom);
         var game = _games[0];
-        game.Comfort.Fair = plan.Kind != RunKind.Story;
+        game.Comfort.Fair = plan.Kind is not (RunKind.Story or RunKind.Custom);
         game.Run.Choose(plan);
 
         if (plan.Kind == RunKind.LevelMarathon && _settings["marathon/ghost"] == 1)
@@ -394,6 +395,12 @@ public partial class Main : Node2D
     {
         var plan = _run.Plan;
         var name = Levels.Name(plan.Level);
+
+        if (plan.Kind == RunKind.Custom)
+        {
+            EndMadeLevel();
+            return;
+        }
 
         if (plan.Kind == RunKind.Battle)
         {
@@ -591,6 +598,7 @@ public partial class Main : Node2D
         var comfort = new Comfort(console, code, party, _settings);
         var run = new LevelRun(console, code, _progress, party); // after Comfort: a saved story has its own lives
         var extras = new Extras(console, code, party, _settings, _progress, _hunt);
+        _ = new CustomLoader(console, code) { Playing = () => run.Plan?.Custom };
         var game = new Game(console, new WideRenderer(console, NesPalette), wide, party, new TurnWatch(console, code), run, comfort, extras);
         var players = new OnlinePlayers(console, code, party, _online, run) { Look = () => extras.Moveset.Look };
         _ = new RaceTrack(console, code, party, run, _race, players);
@@ -1186,7 +1194,7 @@ public partial class Main : Node2D
 
 
         _touch.HasPortals = HasPortals;
-        _touch.Update(new Touch.Scene(!_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, !_menu.IsOpen && !_story && _screen == GameScreen.Level,
+        _touch.Update(new Touch.Scene(!(Editing && !_menu.IsOpen) && !_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, !_menu.IsOpen && !_story && _screen == GameScreen.Level,
             _menu.CanGoBack, _menu.NeedsPad, _menu.ShowsTouch, _menu.CanChat, _screen == GameScreen.CharacterSelect && _mode == PlayMode.Alone), delta);
         Touch.Player = _mode switch
         {
@@ -1200,6 +1208,14 @@ public partial class Main : Node2D
             // The others have left, so the last one plays alone, with any device.
             _lastDevice = _devices.FirstOrDefault() ?? GameSettings.Keyboard;
             _mode = PlayMode.Alone;
+        }
+
+        if (Editing)
+        {
+            UpdateCursor(delta);
+            _dev.Tick(this);
+            QueueRedraw();
+            return;
         }
 
         ReadInput();
@@ -1602,6 +1618,13 @@ public partial class Main : Node2D
 
         if (JoinInLevel(@event))
         {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (Editing && !_menu.IsOpen)
+        {
+            _editor.HandleInput(MakeInputLocal(@event));
             GetViewport().SetInputAsHandled();
             return;
         }

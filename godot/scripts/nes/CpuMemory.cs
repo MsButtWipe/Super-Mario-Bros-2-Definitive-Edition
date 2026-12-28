@@ -90,6 +90,15 @@ namespace Nescafe
         /// <summary>Called when the game asks for music or a sound: which queue, and what.</summary>
         public Action<int, byte> Asked { get; set; }
 
+        /// <summary>
+        /// For a level made in the editor: the area of the game that this one looks
+        /// like, which is 16 times the level and the area. Null for the game's own.
+        /// </summary>
+        public int? Look { get; set; }
+
+        /// <summary>The area whose looks are to be shown, numbered the same way.</summary>
+        public int Shown => Look ?? ((Read(0x0531) * 16) + Read(0x0532));
+
         public ushort[] SpriteTag { get; } = new ushort[64];
 
         /// <summary>Object slots, one bit for each, that are drawn in grey: enemies that somebody else sent.</summary>

@@ -99,7 +99,7 @@ public partial class MenuOverlay
         _overWifi = Net.OverWifi;
         var items = new List<MenuItem>();
 
-        if (Net.CanJoinIn)
+        if (Net.CanJoinIn || (Net.SharedLevel != null && !Net.Hosting))
         {
             items.Add(Item("JOIN IN", JoinIn));
         }
@@ -116,6 +116,7 @@ public partial class MenuOverlay
         {
             items.Add(Item("RACE", () => OpenRace()));
             items.Add(Item("35 PLAYER BATTLE", OpenBattle));
+            items.Add(Item("CUSTOM LEVELS", () => OpenCustom(false)));
             void Change() => Net.SetOthersPick(!Net.OthersPick);
             items.Add(new() { Label = "OTHERS PICK SAVE", Value = () => OnOff[Net.OthersPick ? 1 : 0], Activate = Change, Adjust = _ => Change() });
 
@@ -132,7 +133,11 @@ public partial class MenuOverlay
     /// <summary>Plays the save that somebody else picked. This player's own stays as it is.</summary>
     private void JoinIn()
     {
-        if (Net.CanJoinIn)
+        if (Net.SharedLevel is { } level && !Net.Hosting)
+        {
+            PlayMade?.Invoke(level, null);
+        }
+        else if (Net.CanJoinIn)
         {
             PlayRun?.Invoke(new RunPlan(RunKind.Story, Continue: true, Along: Net.GameNow));
         }
@@ -297,7 +302,7 @@ public partial class MenuOverlay
 
     private string RoomNote()
     {
-        var names = Net.Others.Select(o => o.Look.Place != 0 && o.Level is { } level ? $"{o.Name} {Levels.Name(level)}" : o.Name).Prepend(Net.OwnName).ToList();
+        var names = Net.Others.Select(o => Net.SharedLevel == null && o.Look.Place != 0 && o.Level is { } level ? $"{o.Name} {Levels.Name(level)}" : o.Name).Prepend(Net.OwnName).ToList();
         var players = $"PLAYERS {names.Count} OF {Math.Max(names.Count, Net.RoomFor)}: {string.Join(", ", names.Take(NamesShown))}{(names.Count > NamesShown ? $" +{names.Count - NamesShown}" : "")}";
 
         if (Net.Hosting && Net.OverWifi && names.Count == 1)

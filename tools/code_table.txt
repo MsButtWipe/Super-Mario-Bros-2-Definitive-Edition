@@ -114,6 +114,11 @@ RunLimit=loc_BANK0_8DE0
 RunLimited=loc_BANK0_8E05
 
 # Extras (? means a game without the routine still plays): Advance's level layouts
+# Levels made in the editor
+?CopyLevel=CopyLevelDataToMemory
+?CopyJar=CopyJarDataToMemory
+?CopyEnemies=CopyEnemyDataToMemory
+
 ?LevelCopied=StartLevel > + JSR CopyLevelDataToMemory
 ?LevelLoaded=StartLevel > + JSR LoadCurrentArea
 ?JarCopied=InitializeJar > + JSR CopyEnemyDataToMemory

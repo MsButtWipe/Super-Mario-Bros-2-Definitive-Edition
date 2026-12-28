@@ -141,7 +141,9 @@ public sealed class Extras
     /// times can be compared. The Yoshi Egg hunt only follows what it is about.
     /// </summary>
     public bool On(string setting) => _settings[setting] != 0 && (Kind == RunKind.Story
-        || (InEggHunt && setting is "gameplay/layout" or "gameplay/robirdo"));
+        || (InEggHunt && setting is "gameplay/layout" or "gameplay/robirdo")
+        || (Kind == RunKind.Custom && (setting.StartsWith("moveset/", StringComparison.Ordinal)
+            || setting is "gameplay/physics" or "gameplay/auto_run" or "gameplay/shell_bounce" or "gameplay/vine_drop" or "difficulty/more_hearts")));
 
     /// <summary>What a setting with several choices is on, or 0 where extras do not count.</summary>
     public int Choice(string setting) => On(setting) ? _settings[setting] : 0;

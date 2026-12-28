@@ -93,7 +93,7 @@ public sealed class Moveset
     private Mover Now => _movers[_party.Active ? _party.Current : 0];
 
     /// <summary>Races and challenges are about being fair.</summary>
-    private bool Can(string move) => _game.On("moveset/" + move) && _game.Kind == RunKind.Story;
+    private bool Can(string move) => _game.On("moveset/" + move) && _game.Kind is RunKind.Story or RunKind.Custom;
 
     /// <summary>Players came or went, so everyone takes along what they were doing.</summary>
     public void Arrange(int[] from)

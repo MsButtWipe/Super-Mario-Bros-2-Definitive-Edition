@@ -386,7 +386,7 @@ public sealed class TallLevel
     /// </summary>
     private void BuildRow(int page, int row, int side, int last)
     {
-        if (page != JarPage && _ram.Read(CurrentLevel) == 0 && _ram.Read(CurrentArea) == 0)
+        if (page != JarPage && _ram.Look == null && _ram.Read(CurrentLevel) == 0 && _ram.Read(CurrentArea) == 0)
         {
             BuildFlat(page, row, side, last);
             return;

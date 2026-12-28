@@ -36,6 +36,7 @@ public partial class MenuOverlay
         Item("SOLO", () => { _local = false; GoTo(Page.Files); }, "PLAY ON YOUR OWN"),
         Item("LOCAL", OpenLocal, "PLAY TOGETHER\nON THIS DEVICE"),
         Item("ONLINE", OpenConnect, "PLAY WITH FRIENDS\nON OTHER DEVICES"),
+        Item("CUSTOM LEVELS", () => OpenCustom(false), "MAKE AND PLAY YOUR\nOWN LEVELS"),
         Item("BACK", Back),
     };
 
@@ -77,6 +78,7 @@ public partial class MenuOverlay
         Item("CO-OP", OpenCoop, "PLAY TOGETHER AND\nSHARE YOUR LIVES"),
         Item("VS", () => OpenJoin(PlayMode.Versus), "RACE TO THE END OF\nEACH LEVEL"),
         Item("RACE", () => { OpenJoin(PlayMode.Versus); _joiningRace = true; }, "THROUGH ANY LEVEL"),
+        Item("CUSTOM LEVELS", () => OpenCustom(true), "THE ONES YOU\nMADE OR ADDED"),
         SplitChoice(),
         Item("BACK", Back),
     };

@@ -50,7 +50,7 @@ public partial class Online : Node
     public const int NameLength = 16;
     public const int ChatLength = 100;
 
-    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7, Race = 8, Battle = 9;
+    private const byte Hello = 1, State = 2, Chat = 3, Bye = 4, Full = 5, Room = 6, Pick = 7, Race = 8, Battle = 9, Level = 10;
     public const long HostId = 1;
 
     public sealed class Other
@@ -449,6 +449,7 @@ public partial class Online : Node
         _strangers.Clear();
         Connected = Hosting = OthersPick = false;
         Picked = null;
+        SharedLevel = null;
         _others.Clear();
     }
 
@@ -668,9 +669,57 @@ public partial class Online : Node
         }
     }
 
+    // --- Levels from the editor ------------------------------------------------
+
+    /// <summary>The level somebody made that the host plays now, or null.</summary>
+    public CustomLevel SharedLevel { get; private set; }
+
+    /// <summary>The host started one.</summary>
+    public event Action LevelShared;
+
+    /// <summary>The host gives everybody a level, or with null says that it is over.</summary>
+    public void ShareLevel(CustomLevel level)
+    {
+        SharedLevel = level;
+
+        if (_others.Count > 0)
+        {
+            SendLevel(0, false);
+        }
+    }
+
+    private void SendLevel(long to, bool late)
+    {
+        var packed = SharedLevel?.Pack() ?? Array.Empty<byte>();
+        Send(Level, to, w =>
+        {
+            w.Write(late);
+            w.Write(packed.Length);
+            w.Write(packed);
+        });
+    }
+
+    private void HearLevel(BinaryReader reader)
+    {
+        var late = reader.ReadBoolean();
+        var packed = reader.ReadBytes(Math.Clamp(reader.ReadInt32(), 0, 1 << 18));
+        SharedLevel = packed.Length > 0 ? CustomLevel.Unpack(packed) : null;
+        Changed?.Invoke();
+
+        if (SharedLevel != null && !late)
+        {
+            LevelShared?.Invoke();
+        }
+    }
+
     /// <summary>Back on the title screen. The room stays as it is.</summary>
     public void BackInLobby()
     {
+        if (Hosting && Connected && SharedLevel != null)
+        {
+            ShareLevel(null);
+        }
+
         if (Connected && Picked != null && _pickedBy == OwnId)
         {
             PickGame(null);
@@ -796,6 +845,11 @@ public partial class Online : Node
                 if (Hosting)
                 {
                     SendRoom(id, true);
+
+                    if (SharedLevel != null)
+                    {
+                        SendLevel(id, true);
+                    }
                 }
 
                 Changed?.Invoke();
@@ -826,6 +880,13 @@ public partial class Online : Node
             else if (kind == Race)
             {
                 RaceHeard?.Invoke(id, reader);
+            }
+            else if (kind == Level)
+            {
+                if (id == HostId)
+                {
+                    HearLevel(reader);
+                }
             }
             else if (kind == Battle)
             {

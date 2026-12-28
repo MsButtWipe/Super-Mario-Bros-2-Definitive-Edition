@@ -17,6 +17,7 @@ public partial class MenuOverlay : Node2D
     {
         Title, Pause, Character, Modifiers, Settings, Achievements, Extras, Credits, Place, Connect, Counts, Local, Join, Players, Online, Wifi, Code, Profiles, DeleteProfile, Text,
         Files, Modes, StoryMode, Marathon, RunType, Levels, Results, Race, RaceCast, RaceVote, RaceDrawn, RaceResult, Battle, BattleHow, BattleResult,
+        Custom, CustomLevel, CustomResult, Editor, EditorLevel, EditorArea, EditorExit, EditorLeave,
         Account, AccountForm, AccountCode, Saves, Mods, Devices, Linking, Unlink, Send, Updates,
     }
 
@@ -314,7 +315,7 @@ public partial class MenuOverlay : Node2D
                 {
                     _items.Add(Item("RESTART RUN", () => PlayRun?.Invoke(run)));
                 }
-                else if (_inLevel && _main.Run.Plan?.Kind is not (RunKind.Race or RunKind.Battle))
+                else if (_inLevel && _main.Run.Plan?.Kind is not (RunKind.Race or RunKind.Battle or RunKind.Custom))
                 {
                     _items.Add(Item("RESTART LEVEL", () => RestartLevel?.Invoke()));
                 }
@@ -351,7 +352,7 @@ public partial class MenuOverlay : Node2D
                     });
                 }
 
-                _items.Add(Item("QUIT TO MENU", LeaveRun));
+                _items.Add(Item(_main.TriesLevel ? "BACK TO THE EDITOR" : "QUIT TO MENU", LeaveRun));
                 break;
 
             case Page.Character:
@@ -446,6 +447,14 @@ public partial class MenuOverlay : Node2D
             case Page.Battle: _items = BattleItems(); break;
             case Page.BattleHow: _items = new List<MenuItem> { Item("BACK", Back) }; break;
             case Page.BattleResult: _items = BattleResultItems(); break;
+            case Page.Custom: _items = CustomItems(); break;
+            case Page.CustomLevel: _items = CustomLevelItems(); break;
+            case Page.CustomResult: _items = CustomResultItems(); break;
+            case Page.Editor: _items = EditorItems(); break;
+            case Page.EditorLevel: _items = EditorLevelItems(); break;
+            case Page.EditorArea: _items = EditorAreaItems(); break;
+            case Page.EditorExit: _items = EditorExitItems(); break;
+            case Page.EditorLeave: _items = EditorLeaveItems(); break;
             case Page.Account: _items = AccountItems(); break;
             case Page.AccountForm: _items = FormItems(); break;
             case Page.AccountCode: _items = CodeItems(); break;
@@ -543,7 +552,13 @@ public partial class MenuOverlay : Node2D
             case Page.Files: GoTo(_local ? Page.Counts : Page.Place); break;
             case Page.Counts or Page.Connect: GoTo(Page.Place); break;
             case Page.Players: LeavePlayers(); break;
+            case Page.Custom when _copies: _copies = false; GoTo(Page.Custom); break;
+            case Page.Custom: GoTo(Net.InRoom ? Page.Online : _local ? Page.Local : Page.Place); break;
+            case Page.CustomLevel: GoTo(Page.Custom); break;
+            case Page.CustomResult: LeaveMade(); break;
+            case Page.Editor or Page.EditorExit: Close(); break;
             case Page.Local: GoTo(Page.Files); break;
+            case Page.Join when _joined.Count == 0 && _together?.Custom != null: GoTo(Page.CustomLevel); break;
             case Page.Join when _joined.Count == 0 && _together != null && Saves.HasStory: GoTo(Page.StoryMode); break;
             case Page.StoryMode when _local: GoTo(Page.Local); break;
             case Page.Modes: GoTo(Page.Files); break;
@@ -659,6 +674,13 @@ public partial class MenuOverlay : Node2D
         if (_joiningRace)
         {
             OpenRace(_joined.ToArray());
+            return;
+        }
+
+        if (_together?.Custom is { } made)
+        {
+            _madeDevices = _joined.ToArray();
+            PlayMade?.Invoke(made, _madeDevices);
             return;
         }
 
@@ -1699,10 +1721,10 @@ public partial class MenuOverlay : Node2D
         return false;
     }
 
-    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 66, Page.Race or Page.RaceCast or Page.RaceVote or Page.Battle => 50, Page.BattleHow => 200, Page.BattleResult => 154, Page.RaceResult => _items.Count > 3 ? 154 : 166, Page.Modes => 68, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
+    private int ListY => _page switch { Page.Title => 104, Page.Pause or Page.Character => 100, Page.Local => 65, Page.Custom => 42, Page.CustomLevel => 106, Page.CustomResult => 150, Page.Editor or Page.EditorLevel or Page.EditorArea or Page.EditorExit => 48, Page.Race or Page.RaceCast or Page.RaceVote or Page.Battle => 50, Page.BattleHow => 200, Page.BattleResult => 154, Page.RaceResult => _items.Count > 3 ? 154 : 166, Page.Modes => 68, Page.Join or Page.Players => 50, Page.Online or Page.Wifi or Page.Code or Page.Profiles or Page.DeleteProfile => 50, Page.Files or Page.Place or Page.Marathon => 76, Page.StoryMode or Page.RunType => 84,
         Page.Results => _items.Count > 2 ? 150 : 160, Page.Account => 46, Page.Saves or Page.Mods or Page.Devices => 60, Page.Linking or Page.Unlink or Page.Send => 140, Page.AccountForm => _formKind == Form.Delete ? 112 : 64, Page.AccountCode => 100, Page.Updates => 148, _ => 84 };
-    private int ListSpacing => _page is Page.Join or Page.Players or Page.RaceCast && _items.Count > 8 ? 11 : _page is Page.Local or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult or Page.Battle or Page.BattleResult ? 13 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
-    private int ListWidth => _page is Page.Online or Page.Wifi or Page.Code or Page.Race or Page.Battle or Page.RaceVote or Page.RaceCast || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
+    private int ListSpacing => _page is Page.Join or Page.Players or Page.RaceCast && _items.Count > 8 ? 11 : _page is Page.Local ? 11 : _page is Page.Custom ? 12 : _page is Page.CustomLevel or Page.CustomResult or Page.Editor or Page.EditorLevel or Page.EditorArea or Page.EditorExit or Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceResult or Page.Battle or Page.BattleResult ? 13 : _page is Page.Players or Page.Title or Page.Profiles or Page.DeleteProfile or Page.Join or Page.Online or Page.Wifi or Page.Files or Page.Modes or Page.Place or Page.Results or Page.Account ? 13 : 16;
+    private int ListWidth => OnMadePage || _page is Page.Online or Page.Wifi or Page.Code or Page.Race or Page.Battle or Page.RaceVote or Page.RaceCast || InAccount ? 224 : _page is Page.Join or Page.Players ? 200 : 160;
 
     private Rect2 RowRect(int index)
     {
@@ -2100,6 +2122,7 @@ public partial class MenuOverlay : Node2D
             case Page.Results: DrawResults(); break;
             case Page.Race or Page.RaceCast or Page.RaceVote or Page.RaceDrawn or Page.RaceResult: DrawRacePage(); break;
             case Page.Battle or Page.BattleHow or Page.BattleResult: DrawBattlePage(); break;
+            case var _ when OnMadePage: DrawMadePage(); break;
             case var _ when InAccount: DrawAccount(); break;
             case Page.Updates: DrawUpdates(); break;
             case Page.Profiles or Page.DeleteProfile: DrawProfiles(); break;
@@ -2182,7 +2205,7 @@ public partial class MenuOverlay : Node2D
 
             for (var i = 0; i < lines.Count; i++)
             {
-                DrawCentered(lines[i], (_page switch { Page.RunType => 134, Page.Local => 150, Page.Modes => ListY + (_items.Count * ListSpacing) + 2, _ => 144 }) + (i * 10), DimColor);
+                DrawCentered(lines[i], (_page switch { Page.RunType => 134, Page.Local => 148, Page.Modes => ListY + (_items.Count * ListSpacing) + 2, _ => 144 }) + (i * 10), DimColor);
             }
         }
     }

@@ -271,8 +271,23 @@ public sealed partial class WideRenderer
         }
     }
 
+    /// <summary>Only draws into memory, for pictures that are made in the background.</summary>
+    public bool Still { get; init; }
+
+    /// <summary>The level as it is on the NES screen now, four bytes for each pixel.</summary>
+    public byte[] Picture()
+    {
+        Render(256, GameScreen.Level);
+        return (byte[])_pixels.Clone();
+    }
+
     private void Update()
     {
+        if (Still)
+        {
+            return;
+        }
+
         Show(_pixels, _width, 240);
     }
 
@@ -331,10 +346,10 @@ public sealed partial class WideRenderer
     {
         var ram = _console.CpuMemory;
         var where = ram.Read(InSubspaceOrJar);
-        var level = ram.Read(CurrentLevel) * 16;
+        var level = ram.Shown & ~15;
 
         _hasScenery = Backgrounds != null && where != 2
-            && Backgrounds.Draw(_scenery, _width, level + (where == 1 ? StylePack.Jar : ram.Read(CurrentArea)), left, top, Parallax, _console.Ppu.FramePalette[0]);
+            && Backgrounds.Draw(_scenery, _width, level + (where == 1 ? StylePack.Jar : ram.Shown & 15), left, top, Parallax, _console.Ppu.FramePalette[0]);
     }
 
     private void CopyLevelFrame()

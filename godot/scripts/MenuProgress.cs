@@ -257,6 +257,12 @@ public partial class MenuOverlay
             return;
         }
 
+        if (_main.Run.Plan?.Kind == RunKind.Custom)
+        {
+            LeaveMade();
+            return;
+        }
+
         Leave?.Invoke(PageOf(_main.Run.Plan) is var page and not Page.Title ? page : Net.InRoom ? Page.Online : Page.Title);
     }
 
