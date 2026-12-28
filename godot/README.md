@@ -406,6 +406,7 @@ range (`700-800:Right` holds the key):
 * `--pad F:BUTTON@DEVICE` - a button on another controller.
 * `--loopback` - online play only on this computer.
 * `--room-server URL`, `--room-code CODE` - use a pretend server for rooms, and a certain code.
+* `--host-room F`, `--join-room F:CODE` - open or enter a room without the menus.
 * `--level F:FILE` - play a custom level.
 * `--rivals N`, `--watch-computers` - how many computer players, and what they do.
 * `--account-server URL` - use a test server for accounts.

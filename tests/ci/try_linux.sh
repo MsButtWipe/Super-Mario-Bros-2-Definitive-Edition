@@ -10,4 +10,6 @@ timeout 60 "$D/$N.x86_64" --headless -- --rom /tmp/test.nes --frames 200 > resul
 sh "$D/uninstall.sh"; [ ! -e "$D" ] && [ -z "$(ls "$HOME/.local/share/applications")" ] && [ -d "$HOME/.local/share/godot/app_userdata/Super Mario Bros. 2 Definitive Edition/resource_packs" ] && echo "uninstalled: only the saves are left" || { echo "UNINSTALL FAILED"; ls -AR "$D"; exit 1; }
 echo "== portable"; P="$(mktemp -d)"; cp "$G" "$P/game"; touch "$P/portable.txt"; rm -rf "$HOME/.local/share/godot"
 timeout 60 "$P/game" --headless -- --rom /tmp/test.nes --frames 200 > results/linux/portable.log 2>&1; [ -d "$P/config/resource_packs" ] && [ ! -e "$HOME/.local/share/godot/app_userdata/Super Mario Bros. 2 Definitive Edition/resource_packs" ] && echo "portable: keeps its data beside it" || { echo "PORTABLE FAILED"; exit 1; }
-! grep -hE "ERROR|Exception" results/linux/*.log | grep -v "status < 0"
+echo "== room"; rm "$P/portable.txt"; bash tests/ci/try_room.sh "$P/game" "$PWD/results/linux" || exit 1
+# A copy without the library beside it says so when it starts, and brings its own later
+! grep -hE "ERROR|Exception" results/linux/*.log | grep -vE "status < 0|dynamic library|exists\(path\)|webrtc_native.gdextension"

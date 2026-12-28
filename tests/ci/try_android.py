@@ -163,5 +163,8 @@ print(adb("shell", "top", "-b", "-n", "1", "-m", "4"))
 log = adb("logcat", "-d")
 (OUT / "logcat.txt").write_text(log, encoding="utf-8")
 print("\n".join(l[31:230] for l in log.splitlines() if re.search(r" [EF] (godot|mono)|FATAL|OpenGL API", l))[-3000:])
+if "GDExtension dynamic library not found" in log or "webrtc_native.gdextension" in log:
+    print("FAILS the library for online rooms is missing")
+    failed.append("online library")
 print("Failed:", failed or "nothing")
 sys.exit(bool(failed))

@@ -15,6 +15,7 @@ run menu "$EXE" --verbose -- --rom /tmp/test.nes --set visuals/style=1 --key 60:
 run menu_no_sound "$EXE" --audio-driver Dummy --verbose -- --rom /tmp/test.nes --shots 130 --shot-dir "$R" --frames 200
 P="$(mktemp -d)"; ditto "$APP" "$P/Game.app"; touch "$P/portable.txt"
 "$P/Game.app/Contents/MacOS/Super Mario Bros. 2 Definitive Edition" --headless -- --rom /tmp/test.nes --frames 120 > "$R/portable.log" 2>&1; ls -R "$P/config" 2> /dev/null; [ -f "$P/config/settings.cfg" ] && echo "portable: keeps its data beside it" || { echo "PORTABLE FAILED"; BAD=1; }
+echo "== room"; bash "$CI/try_room.sh" "$EXE" "$R" || BAD=1
 echo "== opened like a player would"; open "$APP"; sleep 12; pgrep -f "Contents/MacOS/Super Mario" > /dev/null && echo "running" || { echo "NOT RUNNING"; BAD=1; }; screencapture -x "$R/opened.screen.png"; P=$(pgrep -f "Contents/MacOS/Super Mario" | head -1); [ -n "$P" ] && sample "$P" 2 -file "$R/opened.sample.txt" > /dev/null 2>&1; pkill -f "Contents/MacOS/Super Mario"
 ls ~/Library/Logs/DiagnosticReports 2> /dev/null; cp ~/Library/Logs/DiagnosticReports/*Super* "$R" 2> /dev/null
 exit $BAD

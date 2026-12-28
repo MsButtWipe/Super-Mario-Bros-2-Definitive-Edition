@@ -69,6 +69,8 @@ public sealed class DevTools
                 case "--together": AddTogether(args[++i]); break;
                 case "--room-server": OnlineRoom.OtherServer = args[++i]; break;
                 case "--room-code": OnlineRoom.OtherCode = args[++i]; break;
+                case "--host-room": var hostAt = int.Parse(args[++i]); _script.Add((hostAt, main => main.Online.Host())); break;
+                case "--join-room": var (joinAt, _, room) = Parse(args[++i]); _script.Add((joinAt, main => main.Online.JoinRoom(room))); break;
                 case "--loopback": Loopback = true; break;
                 case "--rivals": Battle.Rivals = int.Parse(args[++i]); break;
                 case "--watch-computers": Battle.WatchComputers = true; break;
@@ -241,7 +243,7 @@ public sealed class DevTools
         {
             var bytes = value.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(a => a + "=" + main.Console.CpuMemory.Read(Convert.ToUInt16(a, 16)).ToString("X2"));
-            GD.Print($"STATE {from} {main.CurrentScreen} menu={main.Menu.Describe()} window={main.GetWindow().Size} {string.Join(' ', bytes)}");
+            GD.Print($"STATE {from} {main.CurrentScreen} menu={main.Menu.Describe()} window={main.GetWindow().Size} others={main.Online.Others.Count()} {string.Join(' ', bytes)}");
         }));
     }
 
