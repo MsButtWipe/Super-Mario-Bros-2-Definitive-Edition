@@ -169,12 +169,7 @@ namespace Nescafe
 
                 Apu.Step(cpuCycles);
 
-                // 3 PPU cycles for each CPU cycle
-                for (int i = 0; i < cpuCycles * 3; i++)
-                {
-                    Ppu.Step();
-                    Mapper.Step();
-                }
+                Ppu.Run(cpuCycles * 3); // 3 PPU cycles for each CPU cycle
             }
         }
 

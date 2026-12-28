@@ -5,7 +5,7 @@ namespace Nescafe
     /// <summary>
     /// Represents the PPU's memory and memory mapped IO.
     /// </summary>
-    public class PpuMemory : Memory
+    public sealed class PpuMemory : Memory
     {
         readonly Console _console;
         readonly byte[] _vRam;
@@ -45,6 +45,9 @@ namespace Nescafe
             if (index >= 16 && ((index - 16) % 4 == 0)) return (ushort) (index - 16);
             else return index;
         }
+
+        /// <summary>The colors themselves.</summary>
+        public byte[] Palette => _paletteRam;
 
         /// <summary>
         /// Reads palette RAM directly by index (0-31).

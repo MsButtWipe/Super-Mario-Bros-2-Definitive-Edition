@@ -146,10 +146,7 @@ public sealed partial class WideRenderer
                 DrawSideSprites(_viewSprites);
             }
 
-            for (var i = 0; i < _row.Length; i++)
-            {
-                Buffer.BlockCopy(_rgba, (_row[i] & 0x3F) * 4, _pixels, i * 4, 4);
-            }
+            PaintRow();
 
             if (Shadows)
             {

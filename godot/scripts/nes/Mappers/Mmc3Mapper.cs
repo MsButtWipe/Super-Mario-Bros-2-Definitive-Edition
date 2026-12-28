@@ -4,7 +4,7 @@ namespace Nescafe.Mappers
     /// <summary>
     /// Represents Nintendo's MMC3 mapper.
     /// </summary>
-    public class Mmc3Mapper : Mapper
+    public sealed class Mmc3Mapper : Mapper
     {
         // Bank select register
         byte _bank;

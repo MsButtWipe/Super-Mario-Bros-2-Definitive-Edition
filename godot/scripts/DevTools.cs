@@ -41,6 +41,8 @@ public sealed class DevTools
     public string DriveServer { get; private set; }
     public bool NoRom { get; private set; }
     public bool Turbo { get; private set; }
+    private bool _reportSpeed;
+    private double _work;
 
     /// <summary>Whether to say which sprites a visual style has no art for.</summary>
     public bool ReportArt { get; private set; }
@@ -79,6 +81,7 @@ public sealed class DevTools
                 case "--report-art": ReportArt = true; break;
                 case "--report-sounds": ReportSounds = true; break;
                 case "--turbo": Turbo = true; break;
+                case "--report-speed": _reportSpeed = true; break;
                 case "--frames": _lastFrame = int.Parse(args[++i]); break;
                 case "--shots": _shots.UnionWith(args[++i].Split(',').Select(int.Parse)); break;
                 case "--shot-dir": _shotFolder = args[++i]; break;
@@ -282,6 +285,14 @@ public sealed class DevTools
         {
             Engine.MaxFps = 0;
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        }
+
+        _work += Performance.GetMonitor(Performance.Monitor.TimeProcess);
+
+        if (_reportSpeed && _frame % 120 == 0)
+        {
+            GD.Print($"Speed at {_frame}: {_work * 1000 / 120:F1} ms of work per frame, {Engine.GetFramesPerSecond()} frames per second, {main.AudioGaps} gaps in the sound.");
+            _work = 0;
         }
 
         if (_frame == 60)

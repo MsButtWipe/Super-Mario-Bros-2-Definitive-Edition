@@ -25,6 +25,10 @@ config/features=PackedStringArray("4.6", "C#", "GL Compatibility")
 
 project/assembly_name="Smb2Godot"
 
+[audio]
+
+general/default_playback_type.web=0
+
 [display]
 
 window/size/viewport_width=426

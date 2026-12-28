@@ -50,26 +50,28 @@ public static class BattleMaps
         }
 
         var folder = ProjectSettings.GlobalizePath(Folder);
-        _work = Backstage.Run(() =>
+        _work = Backstage.Run(async () =>
         {
             try
             {
                 Directory.CreateDirectory(folder);
-                Parallel.For(0, Levels.Count, new ParallelOptions { CancellationToken = Backstage.Token, MaxDegreeOfParallelism = Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4) }, level =>
+
+                if (WebPage.Is)
                 {
-                    var done = Path.Combine(folder, $"{level}.done");
-
-                    if (File.Exists(done))
+                    for (var level = 0; level < Levels.Count; level++)
                     {
-                        Load(folder, level);
-                        return;
+                        await Get(rom, palette, level, folder);
                     }
-
-                    Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal;
-                    Make(rom, palette, level, folder);
-                    Thread.CurrentThread.Priority = System.Threading.ThreadPriority.Normal;
-                    File.WriteAllText(done, "");
-                });
+                }
+                else
+                {
+                    Parallel.For(0, Levels.Count, new ParallelOptions { CancellationToken = Backstage.Token, MaxDegreeOfParallelism = Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4) }, level =>
+                    {
+                        Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal;
+                        Get(rom, palette, level, folder).GetAwaiter().GetResult(); // never waits outside of a browser
+                        Thread.CurrentThread.Priority = System.Threading.ThreadPriority.Normal;
+                    });
+                }
             }
             catch (Exception e) when (!Backstage.Token.IsCancellationRequested)
             {
@@ -79,6 +81,20 @@ public static class BattleMaps
 
             return true;
         });
+    }
+
+    private static async Task Get(byte[] rom, Color[] palette, int level, string folder)
+    {
+        var done = Path.Combine(folder, $"{level}.done");
+
+        if (File.Exists(done))
+        {
+            Load(folder, level);
+            return;
+        }
+
+        await Make(rom, palette, level, folder);
+        File.WriteAllText(done, "");
     }
 
     private static void Load(string folder, int level)
@@ -95,7 +111,7 @@ public static class BattleMaps
     }
 
     /// <summary>Goes through all areas of a level, in a game nobody sees.</summary>
-    private static void Make(byte[] rom, Color[] palette, int level, string folder)
+    private static async Task Make(byte[] rom, Color[] palette, int level, string folder)
     {
         var console = new Nescafe.Console { DrawAction = _ => { } };
 
@@ -110,17 +126,17 @@ public static class BattleMaps
         var left = new Queue<(int Area, int Page)>();
         void Set(ushort at, int value) => ram.Write(at, (byte)value);
 
-        void Frame()
+        ValueTask Frame()
         {
-            Backstage.Check();
             console.GoUntilFrame();
             console.Apu.TakeSamples();
+            return Backstage.Check();
         }
 
         for (var frame = 0; frame < 260; frame++)
         {
             console.Controller.setButtonState(Controller.Button.Start, frame is >= 100 and < 108);
-            Frame();
+            await Frame();
         }
 
         for (var frame = 0; frame < 420 && !(frame > 100 && ram.Read(ScreenKind) == InLevel); frame++)
@@ -134,7 +150,7 @@ public static class BattleMaps
             }
 
             console.Controller.setButtonState(Controller.Button.A, frame is >= 10 and < 18);
-            Frame();
+            await Frame();
         }
 
         var area = 0;
@@ -144,7 +160,7 @@ public static class BattleMaps
             for (var frame = 0; frame < 24; frame++)
             {
                 Set(0x85, 0x40); // nothing hurts the player
-                Frame();
+                await Frame();
             }
 
             if (ram.Read(ScreenKind) == InLevel && ram.Read(Level) == level && ram.Read(Area) == area)
@@ -188,7 +204,7 @@ public static class BattleMaps
 
             for (var frame = 0; frame < 400 && !(away && ram.Read(ScreenKind) == InLevel); frame++)
             {
-                Frame();
+                await Frame();
                 away |= ram.Read(ScreenKind) != InLevel;
             }
         }

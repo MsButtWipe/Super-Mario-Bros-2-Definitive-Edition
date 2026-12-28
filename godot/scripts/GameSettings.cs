@@ -242,11 +242,23 @@ public sealed class GameSettings
 
     // --- Reading input -------------------------------------------------------
 
+    private static readonly Dictionary<string, Key> KeyCodes = new();
+
+    private static Key KeyCode(string name)
+    {
+        if (!KeyCodes.TryGetValue(name, out var code))
+        {
+            KeyCodes[name] = code = OS.FindKeycodeFromString(name);
+        }
+
+        return code;
+    }
+
     public bool IsPressed(string action)
     {
         foreach (var name in _keys[action])
         {
-            if (name != "" && Input.IsKeyPressed(OS.FindKeycodeFromString(name)))
+            if (name != "" && Input.IsKeyPressed(KeyCode(name)))
             {
                 return true;
             }
@@ -314,7 +326,7 @@ public sealed class GameSettings
         get
         {
             var used = PlayActions.Select(a => a.Action).Append("pause").SelectMany(a => _keys[a])
-                .Where(n => n != "").Select(n => OS.FindKeycodeFromString(n)).ToHashSet();
+                .Where(n => n != "").Select(n => KeyCode(n)).ToHashSet();
             return KeySets[0].Any(used.Contains) && !KeySets[1].Any(used.Contains) ? 1 : 0;
         }
     }
@@ -332,7 +344,7 @@ public sealed class GameSettings
         foreach (var (action, bit) in PlayActions)
         {
             if (bit >= Touch.TwirlBit && (device == Keyboard
-                ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(OS.FindKeycodeFromString(n)))
+                ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(KeyCode(n)))
                 : device.StartsWith(Pad) && _pad[action].Any(n => IsPadPressed(int.Parse(device[Pad.Length..]), n))))
             {
                 held |= bit;
@@ -386,7 +398,7 @@ public sealed class GameSettings
         foreach (var (action, bit) in PlayActions)
         {
             var down = device == Keyboard
-                ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(OS.FindKeycodeFromString(n)))
+                ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(KeyCode(n)))
                 : device.StartsWith(Pad) && _pad[action].Any(n => IsPadPressed(int.Parse(device[Pad.Length..]), n));
             held |= down && bit < Touch.TwirlBit ? bit : 0;
         }
@@ -413,7 +425,7 @@ public sealed class GameSettings
     {
         return @event switch
         {
-            InputEventKey key => _keys[action].Any(n => n != "" && OS.FindKeycodeFromString(n) == key.Keycode),
+            InputEventKey key => _keys[action].Any(n => n != "" && KeyCode(n) == key.Keycode),
             InputEventJoypadButton button => _pad[action].Contains(((int)button.ButtonIndex).ToString()),
             _ => false,
         };
@@ -552,6 +564,11 @@ public sealed class GameSettings
     /// <summary>Applies the window mode. Only called when it changes, so the window is not reset by other settings.</summary>
     public void ApplyWindow()
     {
+        if (WebPage.Is)
+        {
+            return; // the page is the window
+        }
+
         if (Touch.Phone)
         {
             if (OS.GetName() == "Android")
@@ -603,7 +620,7 @@ public sealed class GameSettings
     /// <summary>Remembers the size and mode the player gave the window.</summary>
     public void OnWindowResized()
     {
-        if (_applying || Touch.Phone || this["video/mode"] >= 2)
+        if (_applying || Touch.Phone || WebPage.Is || this["video/mode"] >= 2)
         {
             return;
         }

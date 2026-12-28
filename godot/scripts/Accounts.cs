@@ -43,7 +43,7 @@ public sealed class Accounts
         public string PairKey { get; set; } = "";
     }
 
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    private static readonly HttpClient Http = new(WebPage.Is ? new HttpClientHandler() : new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 4_000_000,
     };
@@ -503,7 +503,7 @@ public sealed class Accounts
     // --- Talking to the server -----------------------------------------------
 
     /// <summary>Turns a password into a key slowly, so the password itself never leaves the device. Every game has to do exactly this.</summary>
-    private static Task<string> MakeKey(string name, string password) => Task.Run(() => Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(
+    private static Task<string> MakeKey(string name, string password) => WebPage.Is ? WebPage.MakeKey(password, "smbde:" + name.ToLowerInvariant(), KeyIterations) : Task.Run(() => Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(
         Encoding.UTF8.GetBytes(password), Encoding.UTF8.GetBytes("smbde:" + name.ToLowerInvariant()), KeyIterations, HashAlgorithmName.SHA256, 32)).ToLowerInvariant());
 
     private async Task<(JsonElement Answer, string Error)> Request(HttpMethod method, string path, Dictionary<string, object> body = null, bool remember = true)

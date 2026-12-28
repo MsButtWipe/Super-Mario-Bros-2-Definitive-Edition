@@ -373,6 +373,12 @@ public partial class MenuOverlay : Node2D
                     Item(Mark("UPDATES"), OpenUpdates),
                     Item("BACK", Back),
                 };
+
+                if (WebPage.Is)
+                {
+                    _items.RemoveAt(4); // a page is always the newest
+                }
+
                 break;
 
             case Page.Place:
@@ -531,7 +537,7 @@ public partial class MenuOverlay : Node2D
         switch (_page)
         {
             case Page.Title:
-                _quitting = Touch.Phone ? 0 : QuitTime; // if it is held
+                _quitting = Touch.Phone || WebPage.Is ? 0 : QuitTime; // if it is held
                 break;
 
             case Page.Pause:
@@ -775,7 +781,7 @@ public partial class MenuOverlay : Node2D
             return;
         }
 
-        if (Touch.Phone)
+        if (Touch.Phone || WebPage.Is)
         {
             // These are about windows and folders.
             _items.RemoveAll(i => i.Label is "MODE" or "AUDIO WHEN NOT FOCUSED" or "PAUSE UNFOCUSED" or "OPEN DATA FOLDER"
@@ -974,8 +980,8 @@ public partial class MenuOverlay : Node2D
             Item("REFRESH LIST", BuildTab, "LOOK FOR NEW PACKS"),
         };
 
-        // On Android, players can't reach the pictures.
-        if (OS.GetName() != "Android")
+        // On Android and in browsers, players can't reach the pictures.
+        if (OS.GetName() != "Android" && !WebPage.Is)
         {
             items.Add(Item("CREATE NEW PACK", () =>
             {
@@ -984,7 +990,7 @@ public partial class MenuOverlay : Node2D
             }, "EDIT THE GAME'S PICTURES"));
         }
 
-        if (OS.GetName() == "Android")
+        if (OS.GetName() == "Android" || WebPage.Is)
         {
             items.Insert(0, Item("ADD A MOD", ChoosePack, "AN .IPS OR .BPS FILE"));
         }
@@ -1032,20 +1038,30 @@ public partial class MenuOverlay : Node2D
     /// <summary>Players can't reach the game's folder on Android, so this copies a mod into it.</summary>
     private void ChoosePack()
     {
+        if (WebPage.Is)
+        {
+            WebPage.Choose(".ips,.bps", (name, file) => ChoosePack(name, file));
+            return;
+        }
+
         DisplayServer.FileDialogShow("", "", "", false, DisplayServer.FileDialogMode.OpenFile, Array.Empty<string>(),
             Callable.From((bool chosen, string[] files, int _) =>
             {
                 if (chosen && files.Length > 0)
                 {
-                    ShowMessage(AddPack(files[0]) ? "MOD ADDED" : "NOT AN .IPS OR .BPS FILE");
-                    BuildTab();
+                    ChoosePack(files[0], Godot.FileAccess.GetFileAsBytes(files[0]));
                 }
             }));
     }
 
-    private bool AddPack(string from)
+    private void ChoosePack(string from, byte[] data)
     {
-        var data = Godot.FileAccess.GetFileAsBytes(from);
+        ShowMessage(AddPack(from, data) ? "MOD ADDED" : "NOT AN .IPS OR .BPS FILE");
+        BuildTab();
+    }
+
+    private bool AddPack(string from, byte[] data)
+    {
         var ending = data.AsSpan().StartsWith("PATCH"u8) ? ".ips" : data.AsSpan().StartsWith("BPS1"u8) ? ".bps" : null;
 
         if (ending == null)
@@ -1794,7 +1810,7 @@ public partial class MenuOverlay : Node2D
             _rebinding = false;
         }
 
-        if (_quitting > 0)
+        if (_quitting > 0 && !WebPage.Is)
         {
             _quitting -= HoldsBack ? delta : QuitTime;
 

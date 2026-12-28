@@ -270,7 +270,7 @@ public partial class Main : Node2D
         Language.Use(_settings["game/lang"]);
 
         // Not in every test
-        if (!_dev.Turbo || _dev.UpdateServer != null)
+        if ((!_dev.Turbo && !WebPage.Is) || _dev.UpdateServer != null)
         {
             _ = _updates.Check();
         }
@@ -1165,6 +1165,8 @@ public partial class Main : Node2D
 
     public override void _Process(double delta)
     {
+        WebPage.KeepFiles(delta);
+
         if (_console == null)
         {
             _dev.Tick(this);

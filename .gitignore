@@ -5,6 +5,7 @@
 *.gba
 *.chr
 build/
+web-tools/
 bin/
 obj/
 .godot/

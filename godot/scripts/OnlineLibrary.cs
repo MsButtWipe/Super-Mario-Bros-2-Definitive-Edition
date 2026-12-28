@@ -17,7 +17,8 @@ public static class OnlineLibrary
     /// <summary>Whether it is there now.</summary>
     public static bool Load()
     {
-        if (GDExtensionManager.GetLoadedExtensions().Any(path => path.Contains("webrtc")))
+        // Browsers have it themselves.
+        if (WebPage.Is || GDExtensionManager.GetLoadedExtensions().Any(path => path.Contains("webrtc")))
         {
             return true;
         }

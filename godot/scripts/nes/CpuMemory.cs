@@ -44,7 +44,7 @@ namespace Nescafe
     /// <summary>
     /// Represents the CPU's memory and memory mapped IO.
     /// </summary>
-    public class CpuMemory : Memory
+    public sealed class CpuMemory : Memory
     {
         // First 2KB of internal ram
         readonly byte[] _internalRam = new byte[2048];
@@ -326,6 +326,7 @@ namespace Nescafe
             else if (address >= 0x4020)
             {
                 _console.Mapper.Write(address, data);
+                _console.Ppu.SpritesChanged(); // it may have other graphics now
             }
             else // Invalid Write
             {

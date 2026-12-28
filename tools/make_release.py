@@ -1,4 +1,4 @@
-"""Makes everything a release needs from the finished builds: make_release.py [windows] [linux] [mac] [phones]
+"""Makes everything a release needs from the finished builds: make_release.py [windows] [linux] [mac] [phones] [web]
 
 It goes into godot/build/release/ and is not published. A build that has the
 ROM in it stops everything. The Mac app has to come from the workflow "build
@@ -114,11 +114,21 @@ def phones():
     shutil.copyfile(BUILD / "ios/SMB2-iOS.ipa", OUT / (START + "iOS.ipa"))
 
 
+def web_files():
+    page = BUILD / "web"
+    with zipfile.ZipFile(OUT / (START + "Browser.zip"), "w", compresslevel=6) as z:
+        for file in sorted(page.rglob("*")):
+            if file.is_file():
+                put(z, file.relative_to(page).as_posix(), file.read_bytes())
+        put(z, "LICENSE.txt", LICENSE.read_bytes())
+
+
 JOBS = {
     "windows": ([BUILD / "Smb2Godot.exe"], [windows_setup, windows_files]),
     "linux": ([BUILD / "linux/SMB2-Linux.x86_64"], [linux_setup, linux_files]),
     "mac": ([BUILD / "macos/SMB2-macOS.zip"], [mac_files]),
     "phones": ([BUILD / "android/SMB2-Android.apk", BUILD / "ios/SMB2-iOS.ipa"], [phones]),
+    "web": ([BUILD / "web/index.pck", BUILD / "web/index.wasm"], [web_files]),
 }
 
 if __name__ == "__main__":

@@ -109,7 +109,7 @@ public sealed class LevelStudio
         return new CustomLevel { World = world, StartColumn = 30, StartRow = Floor - 1, Areas = { area } };
     }
 
-    private Shot Take(int world, int look, int style)
+    private async Task<Shot> Take(int world, int look, int style)
     {
         var console = new Nescafe.Console { DrawAction = _ => { } };
 
@@ -125,17 +125,17 @@ public sealed class LevelStudio
         var ram = console.CpuMemory;
         void Put(int at, int value) => ram.Write((ushort)at, (byte)value);
 
-        void Frame()
+        ValueTask Frame()
         {
-            Backstage.Check();
             console.GoUntilFrame();
             console.Apu.TakeSamples();
+            return Backstage.Check();
         }
 
         for (var frame = 0; frame < 260; frame++)
         {
             console.Controller.setButtonState(Controller.Button.Start, frame is >= 100 and < 108);
-            Frame();
+            await Frame();
         }
 
         for (var frame = 0; frame < 480 && !(frame > 100 && ram.Read(ScreenKind) == InLevel); frame++)
@@ -149,7 +149,7 @@ public sealed class LevelStudio
             }
 
             console.Controller.setButtonState(Controller.Button.A, frame is >= 10 and < 18);
-            Frame();
+            await Frame();
         }
 
         if (ram.Read(ScreenKind) != InLevel)
@@ -210,7 +210,7 @@ public sealed class LevelStudio
         for (var frame = 0; frame < 30; frame++)
         {
             Clear();
-            Frame();
+            await Frame();
         }
 
         var renderer = new WideRenderer(console, _palette) { Style = _styles.Renderer(console, style), Still = true };
@@ -230,7 +230,7 @@ public sealed class LevelStudio
         for (var frame = 0; frame < 40; frame++)
         {
             Clear();
-            Frame();
+            await Frame();
         }
 
         var empty = renderer.Picture();
@@ -239,7 +239,7 @@ public sealed class LevelStudio
         foreach (var type in CustomParts.Groups.SelectMany(g => g.Parts).Where(p => p.IsEnemy && !CustomParts.IsSwarm(p.Enemy) && CustomParts.Fits(p, world)).Select(p => p.Enemy).Distinct())
         {
             Clear();
-            Frame();
+            await Frame();
             wanted = type >= 0x5C ? type - 0x40 : type; // those of the bosses that guard a door
             var passed = 0;
 
@@ -248,7 +248,7 @@ public sealed class LevelStudio
                 for (; passed < look2; passed++)
                 {
                     Put(Hurt, 0x40);
-                    Frame();
+                    await Frame();
                 }
 
                 if (ram.Read(ScreenKind) == InLevel && Cut(renderer.Picture(), empty) is { } cut)

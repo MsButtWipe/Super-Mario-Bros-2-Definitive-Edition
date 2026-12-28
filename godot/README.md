@@ -351,6 +351,26 @@ picture is narrower.
 Long lists can be dragged, and every menu but the first has a back button. The
 picture fills the screen, and the settings about windows are left out.
 
+## Browsers
+
+Godot can't export C# games for browsers yet. `tools/web/prepare.sh` builds a
+Godot that can, once, from its source and an
+[unfinished change](https://github.com/godotengine/godot/pull/118976) to it. It
+needs about 12 GB in `web-tools/`, beside this folder. After that, `tools/web/build.sh`
+builds the game into `build/web/`, which takes about 10 minutes. The code
+becomes WebAssembly before it gets there, because the NES is too slow
+otherwise. `build.sh quick` optimizes less at the end.
+
+Browsers don't open the game from a file, so `Play in Browser.cmd` in that
+folder hands it to them from this computer. Any web server works too, without
+special headers. The player's ROM, saves and settings stay in the browser.
+`scripts/WebPage.cs` has what is different there: files come and go through the
+browser's own windows, there are no threads, no Wi-Fi play and no updater.
+
+`tools/web/server.mjs` serves it for tests, with arguments for the game
+(`http://127.0.0.1:8797/?args=--report-speed`), and `do.mjs` presses keys and takes
+pictures in a Chrome without a window. Both say how at their start.
+
 ## Trying it on other systems
 
 The workflow "build and try" builds the game on GitHub's machines and starts it

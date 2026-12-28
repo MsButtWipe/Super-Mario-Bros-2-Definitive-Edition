@@ -50,6 +50,7 @@ namespace Nescafe
         readonly Dmc _dmc;
 
         int _frameCycle;
+        int _nextFrameStep; // nothing happens before this cycle
         bool _frameMode;
         bool _frameIrq;
         bool _frameIrqInhibit;
@@ -95,6 +96,7 @@ namespace Nescafe
 
             _frameCycle = 0;
             _frameMode = false;
+            _nextFrameStep = 0;
             _frameIrq = false;
             _sampleCounter = 0;
             ClearAccumulator();
@@ -123,9 +125,18 @@ namespace Nescafe
             _noise.ClockTimer(cpuCycles);
             _dmc.ClockTimer(cpuCycles);
 
-            for (var i = 0; i < cpuCycles; i++)
+            if (_frameCycle + cpuCycles < _nextFrameStep)
             {
-                ClockFrameCounter();
+                _frameCycle += cpuCycles;
+            }
+            else
+            {
+                for (var i = 0; i < cpuCycles; i++)
+                {
+                    ClockFrameCounter();
+                }
+
+                _nextFrameStep = NextFrameStep();
             }
 
             _sampleCounter += cpuCycles;
@@ -225,6 +236,7 @@ namespace Nescafe
                     }
 
                     _frameCycle = 0;
+                    _nextFrameStep = 0;
 
                     if ((value & 0x80) != 0)
                     {
@@ -238,6 +250,14 @@ namespace Nescafe
         public byte ReadMemory(ushort address)
         {
             return _console.CpuMemory.Read(address);
+        }
+
+        int NextFrameStep()
+        {
+            if (_frameCycle < 7457) return 7457;
+            if (_frameCycle < 14913) return 14913;
+            if (_frameCycle < 22371) return 22371;
+            return _frameMode ? (_frameCycle < 37281 ? 37281 : 37282) : _frameCycle < 29829 ? 29829 : 29830;
         }
 
         void ClockFrameCounter()

@@ -363,7 +363,7 @@ public sealed class Intro
 
             if (nes)
             {
-                Buffer.BlockCopy(nesColors, (color & 0x3F) * 4, pixels, i * 4, 4);
+                BitConverter.TryWriteBytes(pixels.AsSpan(i * 4, 4), BitConverter.ToInt32(nesColors, (color & 0x3F) * 4));
             }
             else
             {

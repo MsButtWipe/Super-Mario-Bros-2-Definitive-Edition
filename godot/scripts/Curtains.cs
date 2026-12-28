@@ -132,8 +132,30 @@ public sealed class Curtains<T> where T : struct
         return Fold(x, y, y - end, drape - x);
     }
 
-    // The curtain at the back is darker where the others keep the light from it.
+    // The back never changes, so each of its pixels is only worked out once.
+    private readonly T[] _back = new T[1024 * 256];
+    private readonly bool[] _backKnown = new bool[1024 * 256];
+
     private T Fold(int x, int y, int below, int beside)
+    {
+        var at = ((400 - x) << 8) + y;
+
+        if (at < 0 || at >= _back.Length)
+        {
+            return MakeFold(x, y, below, beside);
+        }
+
+        if (!_backKnown[at])
+        {
+            _back[at] = MakeFold(x, y, below, beside);
+            _backKnown[at] = true;
+        }
+
+        return _back[at];
+    }
+
+    // The curtain at the back is darker where the others keep the light from it.
+    private T MakeFold(int x, int y, int below, int beside)
     {
         var place = 400 - x;
         var fold = 0;

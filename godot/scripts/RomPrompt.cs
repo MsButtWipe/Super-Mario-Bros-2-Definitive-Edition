@@ -352,6 +352,12 @@ public partial class RomPrompt : CanvasLayer
 
     private void Browse()
     {
+        if (WebPage.Is)
+        {
+            WebPage.Choose(".nes", (_, file) => Got?.Invoke(file));
+            return;
+        }
+
         var dialog = new FileDialog
         {
             Access = FileDialog.AccessEnum.Filesystem,

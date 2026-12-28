@@ -2,6 +2,7 @@ using Godot;
 using Nescafe;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Smb2Godot;
 
@@ -205,10 +206,7 @@ public sealed partial class WideRenderer
             }
         }
 
-        for (var i = 0; i < _row.Length; i++)
-        {
-            Buffer.BlockCopy(_rgba, (_row[i] & 0x3F) * 4, _pixels, i * 4, 4);
-        }
+        PaintRow();
 
         DrawLogo(screen);
 
@@ -231,30 +229,59 @@ public sealed partial class WideRenderer
         return (255 << 24) | Part(0) | Part(8) | Part(16);
     }
 
+    // Turns the color numbers into colors
+    private void PaintRow()
+    {
+        var colors = MemoryMarshal.Cast<byte, int>(_rgba.AsSpan());
+        var pixels = MemoryMarshal.Cast<byte, int>(_pixels.AsSpan());
+        var row = _row;
+
+        for (var i = 0; i < row.Length; i++)
+        {
+            pixels[i] = colors[row[i] & 0x3F];
+        }
+    }
+
     private void DrawShadows(bool sides, bool all)
     {
         var behind = _console.Ppu.Behind;
+        var content = _content;
+        var width = _width;
 
         for (var y = 0; y < 240; y++)
         {
-            for (var x = 0; x < _width; x++)
+            var row = content.AsSpan(y * width, width);
+
+            for (var x = 0; x < row.Length; x++)
             {
-                var at = (y * _width) + x;
-                var inside = !all && x >= NesLeft && x < NesLeft + 256;
-                _content[at] = (byte)(inside ? (behind[(y * 256) + x - NesLeft] ? 0 : 1) : sides && (_content[at] & (Solid | Shown)) != 0 ? 1 : 0);
+                row[x] = (byte)(sides && (row[x] & (Solid | Shown)) != 0 ? 1 : 0);
+            }
+
+            if (!all)
+            {
+                var frame = behind.AsSpan(y * 256, 256);
+                var inside = row.Slice(NesLeft, 256);
+
+                for (var x = 0; x < inside.Length; x++)
+                {
+                    inside[x] = (byte)(frame[x] ? 0 : 1);
+                }
             }
         }
 
+        var pixels = MemoryMarshal.Cast<byte, int>(_pixels.AsSpan());
+
         for (var y = ShadowOffset; y < 240; y++)
         {
-            for (var x = ShadowOffset; x < _width; x++)
-            {
-                var at = (y * _width) + x;
+            var row = content.AsSpan((y * width) + ShadowOffset, width - ShadowOffset);
+            var above = content.AsSpan((y - ShadowOffset) * width, width - ShadowOffset);
 
-                if (_content[at] == 0 && _content[at - (ShadowOffset * (_width + 1))] != 0)
+            for (var x = 0; x < row.Length; x++)
+            {
+                if (row[x] == 0 && above[x] != 0)
                 {
-                    var pixel = _pixels.AsSpan(at * 4, 4);
-                    BitConverter.TryWriteBytes(pixel, Shaded(BitConverter.ToInt32(pixel)));
+                    ref var pixel = ref pixels[(y * width) + ShadowOffset + x];
+                    pixel = Shaded(pixel);
                 }
             }
         }
@@ -833,10 +860,7 @@ public sealed partial class WideRenderer
                     ? TallLevel.Tile(ram, jar ? 10 : Math.Min(row / 15, pages - 1), row % 15, column)
                     : LevelTile(column, row, pages * 16), left, 0, width, page * 240, tall);
 
-                for (var i = 0; i < _row.Length; i++)
-                {
-                    Buffer.BlockCopy(_rgba, (_row[i] & 0x3F) * 4, _pixels, i * 4, 4);
-                }
+                PaintRow();
             }
 
             whole.BlitRect(Image.CreateFromData(width, 240, false, Image.Format.Rgba8, _pixels), new Rect2I(0, 0, width, 240), new Vector2I(0, page * 240));

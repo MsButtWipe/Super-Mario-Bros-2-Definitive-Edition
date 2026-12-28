@@ -102,12 +102,21 @@ public partial class MenuOverlay
 
     // --- Other devices -------------------------------------------------------
 
-    private List<MenuItem> DeviceItems() => new()
+    private List<MenuItem> DeviceItems()
     {
-        Transfer.Linked ? Item("UNLINK GOOGLE DRIVE", () => GoTo(Page.Unlink)) : Item("LINK GOOGLE DRIVE", Link),
-        Item("SEND OVER WI-FI/LAN", Send),
-        Item("BACK", Back),
-    };
+        var items = new List<MenuItem>
+        {
+            Transfer.Linked ? Item("UNLINK GOOGLE DRIVE", () => GoTo(Page.Unlink)) : Item("LINK GOOGLE DRIVE", Link),
+            Item("BACK", Back),
+        };
+
+        if (!WebPage.Is)
+        {
+            items.Insert(1, Item("SEND OVER WI-FI/LAN", Send));
+        }
+
+        return items;
+    }
 
     private List<MenuItem> DeviceStepItems()
     {

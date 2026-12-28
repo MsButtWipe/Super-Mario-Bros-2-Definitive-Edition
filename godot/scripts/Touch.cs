@@ -48,7 +48,7 @@ public partial class Touch : CanvasLayer
     private static readonly (int Bit, Vector2 Way)[] Ways = { (8, Vector2.Up), (4, Vector2.Down), (2, Vector2.Left), (1, Vector2.Right) };
 
     public static readonly bool Phone = OS.HasFeature("mobile");
-    public static readonly bool Wanted = Phone || Array.IndexOf(OS.GetCmdlineUserArgs(), "--touch") >= 0;
+    public static readonly bool Wanted = Phone || (WebPage.Is && DisplayServer.IsTouchscreenAvailable()) || Array.IndexOf(OS.GetCmdlineUserArgs(), "--touch") >= 0;
 
     /// <summary>iPhones and iPads have no back button or gesture.</summary>
     public static readonly bool SystemBack = OS.GetName() != "iOS";

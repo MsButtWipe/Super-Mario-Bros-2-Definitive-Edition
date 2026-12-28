@@ -75,7 +75,7 @@ public partial class MenuOverlay
             items.Add(Item("AUTOSAVES", () => { _copies = true; _levelPage = 0; GoTo(Page.Custom); }));
             items.Add(Item("ADD A LEVEL", AddLevel));
 
-            if (!Touch.Phone)
+            if (!Touch.Phone && !WebPage.Is)
             {
                 items.Add(Item("OPEN FOLDER", () => { Directory.CreateDirectory(CustomLevels.Folder); OS.ShellOpen(CustomLevels.Folder); }));
             }
@@ -90,21 +90,38 @@ public partial class MenuOverlay
     /// <summary>Copies a level from anywhere, such as one a friend sent.</summary>
     private void AddLevel()
     {
+        if (WebPage.Is)
+        {
+            WebPage.Choose(CustomLevel.Ending, (_, file) => AddLevel(file));
+            return;
+        }
+
         DisplayServer.FileDialogShow("", "", "", false, DisplayServer.FileDialogMode.OpenFile, Array.Empty<string>(),
             Callable.From((bool chosen, string[] files, int _) =>
             {
                 if (chosen && files.Length > 0)
                 {
-                    var level = CustomLevel.Read(Godot.FileAccess.GetFileAsBytes(files[0]));
-                    ShowMessage(level == null ? "THAT IS NOT A LEVEL" : CustomLevels.Save(level, null) == null ? "IT COULD NOT BE SAVED" : "LEVEL ADDED");
-                    GoTo(Page.Custom);
+                    AddLevel(Godot.FileAccess.GetFileAsBytes(files[0]));
                 }
             }));
+    }
+
+    private void AddLevel(byte[] file)
+    {
+        var level = CustomLevel.Read(file);
+        ShowMessage(level == null ? "THAT IS NOT A LEVEL" : CustomLevels.Save(level, null) == null ? "IT COULD NOT BE SAVED" : "LEVEL ADDED");
+        GoTo(Page.Custom);
     }
 
     /// <summary>Saves a copy anywhere, to send it to someone.</summary>
     private void ShareLevel()
     {
+        if (WebPage.Is)
+        {
+            WebPage.Download(_level.Level.Save(), Path.GetFileName(_level.Path));
+            return;
+        }
+
         DisplayServer.FileDialogShow("", "", Path.GetFileName(_level.Path), false, DisplayServer.FileDialogMode.SaveFile, new[] { "*" + CustomLevel.Ending },
             Callable.From((bool chosen, string[] files, int _) =>
             {

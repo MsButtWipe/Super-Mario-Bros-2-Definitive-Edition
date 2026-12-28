@@ -6,7 +6,7 @@ namespace Nescafe
     /// <summary>
     /// Represents a NTSC PPU.
     /// </summary>
-    public class Ppu
+    public sealed class Ppu
     {
         /// <summary>
         /// Gets an array containing bitmap data currently drawn to the screen.
@@ -304,89 +304,6 @@ namespace Nescafe
             Array.Clear(_sprites, 0, _sprites.Length);
         }
 
-        // Pixel data is a 2 bit palette number followed by a 2 bit colour number
-        byte LookupBackgroundColor(byte data)
-        {
-            return _memory.ReadPalette((data & 0x3) == 0 ? 0 : data & 0xF);
-        }
-
-        byte LookupSpriteColor(byte data)
-        {
-            return _memory.ReadPalette((data & 0x3) == 0 ? 0 : 0x10 | (data & 0xF));
-        }
-
-        byte GetBgPixelData()
-        {
-            int xPos = Cycle - 1;
-
-            if (_flagShowBackground == 0) return 0;
-            if (_flagShowBackgroundLeft == 0 && xPos < 8) return 0;
-
-            return (byte)((_tileShiftReg >> (x * 4)) & 0xF);
-        }
-
-        byte GetSpritePixelData(out int spriteIndex)
-        {
-            int xPos = Cycle - 1;
-            int yPos = Scanline - 1;
-
-            spriteIndex = 0;
-
-            if (_flagShowSprites == 0 || _numSprites == 0) return 0;
-            if (_flagShowSpritesLeft == 0 && xPos < 8) return 0;
-
-            // 8x8 sprites all come from the same pattern table as specified by a write to PPUCTRL
-            // 8x16 sprites come from a pattern table defined in their OAM data
-            ushort _currSpritePatternTableAddr = _spritePatternTableAddress;
-
-            // Get sprite pattern bitfield
-            for (int i = 0; i < _numSprites * 4; i += 4)
-            {
-                int spriteXLeft = _spriteX[i / 4];
-                int offset = xPos - spriteXLeft;
-
-                if (offset <= 7 && offset >= 0)
-                {
-                    // Found intersecting sprite
-                    int yOffset = yPos - _sprites[i];
-
-                    byte patternIndex;
-
-                    // Set the pattern table and index according to whether or not sprites
-                    // ar 8x8 or 8x16
-                    if (_flagSpriteSize == 1)
-                    {
-                        _currSpritePatternTableAddr = (ushort)((_sprites[i + 1] & 1) * 0x1000);
-                        patternIndex = (byte)(_sprites[i + 1] & 0xFE);
-                    }
-                    else
-                    {
-                        patternIndex = (byte)(_sprites[i + 1]);
-                    }
-
-                    ushort patternAddress = (ushort)(_currSpritePatternTableAddr + (patternIndex * 16));
-
-                    bool flipHoriz = (_sprites[i + 2] & 0x40) != 0;
-                    bool flipVert = (_sprites[i + 2] & 0x80) != 0;
-                    int colorNum = GetSpritePatternPixel(patternAddress, offset, yOffset, flipHoriz, flipVert);
-
-                    // Handle transparent sprites
-                    if (colorNum == 0)
-                    {
-                        continue;
-                    }
-                    else // Non transparent sprite, return data
-                    {
-                        byte paletteNum = (byte)(_sprites[i + 2] & 0x03);
-                        spriteIndex = i / 4;
-                        return (byte)(((paletteNum << 2) | colorNum) & 0xF);
-                    }
-                }
-            }
-
-            return 0x00; // No sprite
-        }
-
         void CopyHorizPositionData()
         {
             // v: ....F.. ...EDCBA = t: ....F.. ...EDCBA
@@ -412,30 +329,6 @@ namespace Nescafe
         int FineY()
         {
             return (v >> 12) & 0x7;
-        }
-
-        int GetSpritePatternPixel(ushort patternAddr, int xPos, int yPos, bool flipHoriz = false, bool flipVert = false)
-        {
-            int h = _flagSpriteSize == 0 ? 7 : 15;
-
-            // Flip x and y if needed
-            xPos = flipHoriz ? 7 - xPos : xPos;
-            yPos = flipVert ? h - yPos : yPos;
-
-            // First byte in bitfield, wrapping accordingly for y > 7 (8x16 sprites)
-            ushort yAddr;
-            if (yPos <= 7) yAddr = (ushort)(patternAddr + yPos);
-            else yAddr = (ushort)(patternAddr + 16 + (yPos - 8)); // Go to next tile for 8x16 sprites
-
-            // Read the 2 bytes in the bitfield for the y coordinate
-            byte patternLo = _memory.Read(yAddr);
-            byte patternHi = _memory.Read((ushort)(yAddr + 8));
-
-            // Extract correct bits based on x coordinate
-            byte loBit = (byte)((patternLo >> (7 - xPos)) & 1);
-            byte hiBit = (byte)((patternHi >> (7 - xPos)) & 1);
-
-            return ((hiBit << 1) | loBit) & 0x03;
         }
 
         void IncrementX()
@@ -528,71 +421,6 @@ namespace Nescafe
             }
         }
 
-        byte SpriteColor(byte pixel, int index)
-        {
-            byte color = LookupSpriteColor(pixel);
-            int tag = _oamTag[(_spriteIndicies[index] + (_oamAddr / 4)) & 63];
-            return (tag & 0xC000) == CpuMemory.GreyTag ? CpuMemory.Grey(color) : color;
-        }
-
-        void RenderPixel()
-        {
-            // Get pixel data (4 bits of tile shift register as specified by x)
-            byte bgPixelData = GetBgPixelData();
-
-            int spriteScanlineIndex;
-            byte spritePixelData = GetSpritePixelData(out spriteScanlineIndex);
-            bool isSpriteZero = _spriteIndicies[spriteScanlineIndex] == 0;
-
-            int bgColorNum = bgPixelData & 0x03;
-            int spriteColorNum = spritePixelData & 0x03;
-
-            byte color;
-
-            if (bgColorNum == 0)
-            {
-                if (spriteColorNum == 0) color = LookupBackgroundColor(bgPixelData);
-                else color = SpriteColor(spritePixelData, spriteScanlineIndex);
-            }
-            else
-            {
-                if (spriteColorNum == 0) color = LookupBackgroundColor(bgPixelData);
-                else // Both pixels opaque, choose depending on sprite priority
-                {
-                    // Set sprite zero hit flag
-                    if (isSpriteZero) _flagSpriteZeroHit = 1;
-
-                    // Get sprite priority
-                    int priority = (_sprites[(spriteScanlineIndex * 4) + 2] >> 5) & 1;
-                    if (priority == 1) color = LookupBackgroundColor(bgPixelData);
-                    else color = SpriteColor(spritePixelData, spriteScanlineIndex);
-                }
-            }
-
-            bool behind = bgColorNum == 0 && spriteColorNum == 0;
-
-            // Extra sprites are behind the others.
-            if (_lineExtra.Count > 0 && spriteColorNum == 0 && _flagShowSprites != 0)
-            {
-                foreach (ExtraSprite sprite in _lineExtra)
-                {
-                    int extra = ExtraPixel(sprite, Cycle - 1 - sprite.X, Scanline - 1 - sprite.Y);
-                    if (extra < 0) continue;
-
-                    if (bgColorNum == 0 || (sprite.Flags & 0x20) == 0)
-                    {
-                        color = (byte)extra;
-                        behind = false;
-                    }
-
-                    break;
-                }
-            }
-
-            BitmapData[Scanline * 256 + (Cycle - 1)] = color;
-            Behind[Scanline * 256 + (Cycle - 1)] = behind;
-        }
-
         void FetchNametableByte()
         {
             ushort address = (ushort)(0x2000 | (v & 0x0FFF));
@@ -617,26 +445,28 @@ namespace Nescafe
             _tileBitfieldHi = _memory.Read(address);
         }
 
+        // The bits of a byte, the highest first, each in 4 bits of their own
+        static readonly uint[] Spread = MakeSpread();
+
+        static uint[] MakeSpread()
+        {
+            uint[] spread = new uint[256];
+
+            for (int value = 0; value < 256; value++)
+            {
+                for (int i = 0; i < 8; i++) spread[value] |= (uint)((value >> (7 - i)) & 1) << (4 * i);
+            }
+
+            return spread;
+        }
+
         // Stores data for the next 8 pixels in the upper 32 bits of _tileShiftReg
         void StoreTileData()
         {
-            byte _palette = (byte)((_attributeTableByte >> ((CoarseX() & 0x2) | ((CoarseY() & 0x2) << 1))) & 0x3);
+            uint palette = (uint)((_attributeTableByte >> ((CoarseX() & 0x2) | ((CoarseY() & 0x2) << 1))) & 0x3);
 
-            // Upper 32 bits to add to _tileShiftReg
-            ulong data = 0;
-
-            for (int i = 0; i < 8; i++)
-            {
-                // Get color number
-                byte loColorBit = (byte)((_tileBitfieldLo >> (7 - i)) & 1);
-                byte hiColorBit = (byte)((_tileBitfieldHi >> (7 - i)) & 1);
-                byte colorNum = (byte)((hiColorBit << 1) | (loColorBit) & 0x03);
-
-                // Add palette number
-                byte fullPixelData = (byte)(((_palette << 2) | colorNum) & 0xF);
-
-                data |= (uint)(fullPixelData << (4 * i));
-            }
+            // Upper 32 bits to add to _tileShiftReg: for each pixel the palette and the color
+            ulong data = (palette * 0x44444444) | (Spread[_tileBitfieldHi] << 1) | Spread[_tileBitfieldLo];
 
             _tileShiftReg &= 0xFFFFFFFF;
             _tileShiftReg |= (data << 32);
@@ -686,6 +516,201 @@ namespace Nescafe
                     Cycle = 0;
                     Scanline++;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Executes many PPU steps, and tells the mapper. It does the same as
+        /// Step, but goes over what is alike in one go.
+        /// </summary>
+        public void Run(int cycles)
+        {
+            while (cycles > 0)
+            {
+                int count = 0;
+
+                if (Scanline < 240)
+                {
+                    if (Cycle > 0 && Cycle < 256)
+                    {
+                        count = Math.Min(cycles, 256 - Cycle);
+                        if (RenderingEnabled) RenderPixels(count);
+                        else SkipPixels(count);
+                    }
+                    else if (Cycle >= 257 && Cycle < 320)
+                    {
+                        count = Math.Min(cycles, (Cycle < 315 ? 315 : 320) - Cycle);
+                        Cycle += count;
+                        if (RenderingEnabled) _oamAddr = 0;
+                        if (Cycle == 315) _console.Mapper.Step();
+                    }
+                    else if (Cycle >= 336 && Cycle < 340)
+                    {
+                        count = Math.Min(cycles, 340 - Cycle);
+                        Cycle += count;
+                    }
+                }
+                else if (Scanline != 261 && Cycle < 340 && (Scanline != 241 || Cycle > 1))
+                {
+                    count = Math.Min(cycles, 340 - Cycle);
+                    Cycle += count;
+                }
+
+                if (count == 0)
+                {
+                    count = 1;
+                    Step();
+                    if (Cycle == 315) _console.Mapper.Step();
+                }
+
+                cycles -= count;
+            }
+        }
+
+        // With rendering turned off the PPU outputs the backdrop colour.
+        void SkipPixels(int count)
+        {
+            int at = (Scanline * 256) + Cycle;
+            Array.Fill(BitmapData, _memory.Read(0x3F00), at, count);
+            Array.Fill(Behind, false, at, count);
+            Cycle += count;
+        }
+
+        // What the sprites show at each place of the line: the color, and the flags below
+        readonly byte[] _lineColor = new byte[256];
+        readonly byte[] _lineFlags = new byte[256];
+        bool _lineKnown, _lineEmpty;
+        const byte SpriteHere = 1, SpriteZero = 2, SpriteBehind = 4;
+
+        /// <summary>What the sprites of this line look like has to be found out again.</summary>
+        public void SpritesChanged()
+        {
+            _lineKnown = false;
+        }
+
+        void DrawSpriteLine()
+        {
+            _lineKnown = true;
+            _lineEmpty = _flagShowSprites == 0 || _numSprites == 0;
+            if (_lineEmpty) return;
+
+            Array.Clear(_lineFlags, 0, 256);
+            int first = _flagShowSpritesLeft == 0 ? 8 : 0;
+
+            for (int i = 0; i < _numSprites; i++)
+            {
+                int yOffset = Scanline - 1 - _sprites[i * 4];
+                int tile = _sprites[(i * 4) + 1];
+                int flags = _sprites[(i * 4) + 2];
+
+                // 8x8 sprites all come from the same pattern table as specified by a write to PPUCTRL
+                // 8x16 sprites come from a pattern table defined in their OAM data
+                int address = _flagSpriteSize == 1 ? ((tile & 1) * 0x1000) + ((tile & 0xFE) * 16) : _spritePatternTableAddress + (tile * 16);
+
+                if ((flags & 0x80) != 0) yOffset = (_flagSpriteSize == 0 ? 7 : 15) - yOffset;
+                address += yOffset <= 7 ? yOffset : yOffset + 8; // the next tile for 8x16 sprites
+
+                int lo = _memory.Read((ushort)address), hi = _memory.Read((ushort)(address + 8));
+                if ((lo | hi) == 0) continue;
+
+                bool grey = (_oamTag[(_spriteIndicies[i] + (_oamAddr / 4)) & 63] & 0xC000) == CpuMemory.GreyTag;
+                byte kind = (byte)(SpriteHere | (_spriteIndicies[i] == 0 ? SpriteZero : 0) | ((flags & 0x20) != 0 ? SpriteBehind : 0));
+
+                for (int column = 0; column < 8; column++)
+                {
+                    int at = _spriteX[i] + column;
+                    if (at < first || at > 255 || _lineFlags[at] != 0) continue; // the first sprite wins
+
+                    int bit = (flags & 0x40) != 0 ? column : 7 - column;
+                    int color = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+                    if (color == 0) continue;
+
+                    byte shown = _memory.ReadPalette(0x10 | ((flags & 3) << 2) | color);
+                    _lineColor[at] = grey ? CpuMemory.Grey(shown) : shown;
+                    _lineFlags[at] = kind;
+                }
+            }
+        }
+
+        // Draws pixels and reads the tiles for the next ones, within a line
+        void RenderPixels(int count)
+        {
+            if (!_lineKnown) DrawSpriteLine();
+
+            byte[] palette = _memory.Palette, bitmap = BitmapData, lineFlags = _lineFlags;
+            bool[] behindAll = Behind;
+            int line = Scanline * 256, shift = x * 4;
+            int from = _flagShowBackground == 0 ? 256 : _flagShowBackgroundLeft == 0 ? 8 : 0;
+            bool plain = _lineEmpty, extras = _lineExtra.Count > 0 && _flagShowSprites != 0;
+            int end = Cycle + count;
+
+            for (int at = Cycle; at < end; at++)
+            {
+                int pixel = at >= from ? (int)(_tileShiftReg >> shift) & 15 : 0;
+                bool clear = (pixel & 3) == 0;
+                byte color = palette[clear ? 0 : pixel];
+                bool behind = clear;
+                int sprite = plain ? 0 : lineFlags[at];
+
+                if (sprite != 0)
+                {
+                    behind = false;
+                    if (!clear && (sprite & SpriteZero) != 0) _flagSpriteZeroHit = 1;
+                    if (clear || (sprite & SpriteBehind) == 0) color = _lineColor[at];
+                }
+                else if (extras)
+                {
+                    DrawExtra(at, clear, ref color, ref behind); // they are behind the others
+                }
+
+                bitmap[line + at] = color;
+                behindAll[line + at] = behind;
+
+                // Read the next tile, see Step
+                _tileShiftReg >>= 4;
+
+                switch ((at + 1) & 7)
+                {
+                    case 1:
+                        FetchNametableByte();
+                        break;
+                    case 3:
+                        FetchAttributeTableByte();
+                        break;
+                    case 5:
+                        FetchTileBitfieldLo();
+                        break;
+                    case 7:
+                        FetchTileBitfieldHi();
+                        break;
+                    case 0:
+                        StoreTileData();
+                        IncrementX();
+                        if (at == 255) IncrementY();
+                        break;
+                }
+            }
+
+            Cycle = end;
+        }
+
+        void DrawExtra(int at, bool clear, ref byte color, ref bool behind)
+        {
+            foreach (ref readonly ExtraSprite sprite in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_lineExtra))
+            {
+                int column = at - sprite.X;
+                if (column < 0 || column >= ExtraSprite.ArtSize) continue;
+
+                int extra = ExtraPixel(sprite, column, Scanline - 1 - sprite.Y);
+                if (extra < 0) continue;
+
+                if (clear || (sprite.Flags & 0x20) == 0)
+                {
+                    color = (byte)extra;
+                    behind = false;
+                }
+
+                return;
             }
         }
 
@@ -744,9 +769,16 @@ namespace Nescafe
                 {
                     if (renderScanline) EvalSprites();
                     else _numSprites = 0;
+
+                    SpritesChanged();
                 }
 
-                if (renderCycle && renderScanline) RenderPixel();
+                if (renderCycle && renderScanline)
+                {
+                    Cycle--;
+                    RenderPixels(1);
+                    return;
+                }
 
                 // Read rendering data into internal latches and update _tileShiftReg
                 // with those latches every 8 cycles
@@ -823,6 +855,7 @@ namespace Nescafe
         public void WriteToRegister(ushort address, byte data)
         {
             _lastRegisterWrite = data;
+            SpritesChanged();
             switch (address)
             {
                 case 0x2000:
