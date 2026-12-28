@@ -50,12 +50,12 @@ public static class BattleMaps
         }
 
         var folder = ProjectSettings.GlobalizePath(Folder);
-        _work = Task.Run(() =>
+        _work = Backstage.Run(() =>
         {
             try
             {
                 Directory.CreateDirectory(folder);
-                Parallel.For(0, Levels.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4) }, level =>
+                Parallel.For(0, Levels.Count, new ParallelOptions { CancellationToken = Backstage.Token, MaxDegreeOfParallelism = Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4) }, level =>
                 {
                     var done = Path.Combine(folder, $"{level}.done");
 
@@ -71,11 +71,13 @@ public static class BattleMaps
                     File.WriteAllText(done, "");
                 });
             }
-            catch (Exception e)
+            catch (Exception e) when (!Backstage.Token.IsCancellationRequested)
             {
                 // The battle works without them, only the others are then on a black screen.
                 GD.PushWarning("No small pictures of the levels: " + e.Message);
             }
+
+            return true;
         });
     }
 
@@ -110,6 +112,7 @@ public static class BattleMaps
 
         void Frame()
         {
+            Backstage.Check();
             console.GoUntilFrame();
             console.Apu.TakeSamples();
         }

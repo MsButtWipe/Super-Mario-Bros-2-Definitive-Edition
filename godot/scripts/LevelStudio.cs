@@ -57,7 +57,7 @@ public sealed class LevelStudio
         if (!_making.TryGetValue(key, out var work))
         {
             _styles.Rom(style); // loads it here, since it is shared
-            _making[key] = Task.Run(() => Take(world, look, style));
+            _making[key] = Backstage.Run(() => Take(world, look, style));
             return null;
         }
 
@@ -127,6 +127,7 @@ public sealed class LevelStudio
 
         void Frame()
         {
+            Backstage.Check();
             console.GoUntilFrame();
             console.Apu.TakeSamples();
         }

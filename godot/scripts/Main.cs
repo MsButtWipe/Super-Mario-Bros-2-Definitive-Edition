@@ -277,6 +277,7 @@ public partial class Main : Node2D
 
     public override void _ExitTree()
     {
+        Backstage.Close();
         GetWindow().SizeChanged -= _settings.OnWindowResized;
 
         if (_console != null)
