@@ -166,6 +166,7 @@ public partial class Main : Node2D
         GetTree().QuitOnGoBack = false;
         _touch.Paused += PauseByTouch;
         _touch.Shot += ShootByTouch;
+        _touch.Tapped = point => UseBattleAt(GetGlobalTransformWithCanvas().AffineInverse() * point);
         _touch.WentBack += _menu.GoBack;
         _touch.Chosen += _menu.ChooseByTouch;
         _touch.Settings = _settings;

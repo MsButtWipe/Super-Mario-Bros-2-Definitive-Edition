@@ -81,7 +81,7 @@ public partial class MenuOverlay : Node2D
         "DISASSEMBLY", "XKEEPER", "",
         "NES CORE", "NESCAFE", "",
         "PORTAL GUN", "MARI0 BY STABYOURSELF", "",
-        "ONLINE ROOMS", "WEBRTC NATIVE, LIBDATACHANNEL",
+        "ONLINE ROOMS", "WEBRTC NATIVE", "LIBDATACHANNEL",
     };
 
     private static readonly Rect2 IntroPanel = new(36, 34, 184, 150);
@@ -2159,9 +2159,13 @@ public partial class MenuOverlay : Node2D
         DrawPanel(Panel);
         DrawCentered(title, HeaderY, SelectedColor);
 
+        // What comes first in each group is its heading.
+        var y = RowsY + 4;
+
         for (var i = 0; i < lines.Length; i++)
         {
-            DrawCentered(lines[i], RowsY + 4 + (i * RowHeight), TextColor);
+            DrawCentered(lines[i], y, i > 0 && lines[i - 1] == "" ? DimColor : TextColor);
+            y += lines[i] == "" ? 6 : 10;
         }
     }
 

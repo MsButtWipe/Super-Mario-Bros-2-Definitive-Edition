@@ -92,6 +92,7 @@ public partial class Touch : CanvasLayer
     public event Action Paused;
     public event Action WentBack;
     public event Action Chatted;
+    public Func<Vector2, bool> Tapped { get; set; } // beside the buttons in a level, also while other fingers play: whether that was for something
     public event Action<int, Vector2?> Shot; // a portal: which one, or where in the picture
     public event Action<bool> Chosen; // A (true) or B in a menu
 
@@ -432,6 +433,10 @@ public partial class Touch : CanvasLayer
                 if (At(touch.Position) is { } control && !(control is Pad or Aim && _fingers.ContainsValue(control)))
                 {
                     Press(touch.Index, control, touch.Position);
+                }
+                else if (Visible && _scene.InLevel && At(touch.Position) == null && Tapped?.Invoke(touch.Position + _origin) == true)
+                {
+                    // It was for something on the display.
                 }
                 else if (Visible && _scene.InLevel && HasPortals && At(touch.Position) == null)
                 {

@@ -61,6 +61,26 @@ public partial class Main
         _settings.Everyone = ShowsEveryone;
     }
 
+    /// <summary>A click or a tap on the display. Returns whether something was there.</summary>
+    private bool UseBattleAt(Vector2 point)
+    {
+        if (!InBattle || !_battle.Alive || _menu.IsOpen || !ShowsLevel)
+        {
+            return false;
+        }
+
+        var (part, who) = _menu.BattlePartAt(point);
+
+        switch (part)
+        {
+            case MenuOverlay.BattlePart.Item: BuyItem(); break;
+            case MenuOverlay.BattlePart.Aim: _battle.NextAim(); break;
+            case MenuOverlay.BattlePart.Someone: _battle.Choose(who); break;
+        }
+
+        return part != MenuOverlay.BattlePart.None;
+    }
+
     /// <summary>The buttons for the item and for whom to attack. Returns whether it was one of them.</summary>
     private bool UseBattle(InputEvent @event)
     {
@@ -72,16 +92,7 @@ public partial class Main
         switch (@event)
         {
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click:
-                var (part, who) = _menu.BattlePartAt(((InputEventMouse)MakeInputLocal(click)).Position);
-
-                switch (part)
-                {
-                    case MenuOverlay.BattlePart.Item: BuyItem(); break;
-                    case MenuOverlay.BattlePart.Aim: _battle.NextAim(); break;
-                    case MenuOverlay.BattlePart.Someone: _battle.Choose(who); break;
-                }
-
-                return part != MenuOverlay.BattlePart.None;
+                return UseBattleAt(((InputEventMouse)MakeInputLocal(click)).Position);
 
             case InputEventJoypadMotion { Axis: JoyAxis.RightX or JoyAxis.RightY } motion:
                 var stick = new Vector2(Input.GetJoyAxis(motion.Device, JoyAxis.RightX), Input.GetJoyAxis(motion.Device, JoyAxis.RightY));
