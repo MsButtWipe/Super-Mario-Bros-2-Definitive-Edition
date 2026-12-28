@@ -79,7 +79,9 @@ public partial class MenuOverlay : Node2D
         "SUPER MARIO BROS. 2", "DEFINITIVE EDITION", "",
         "ORIGINAL GAME", "NINTENDO", "",
         "DISASSEMBLY", "XKEEPER", "",
-        "NES CORE", "NESCAFE",
+        "NES CORE", "NESCAFE", "",
+        "PORTAL GUN", "MARI0 BY STABYOURSELF", "",
+        "ONLINE ROOMS", "WEBRTC NATIVE, LIBDATACHANNEL",
     };
 
     private static readonly Rect2 IntroPanel = new(36, 34, 184, 150);

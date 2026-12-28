@@ -12,7 +12,8 @@ OUT = BUILD / "release"
 NAME = "Super Mario Bros 2 Definitive Edition"
 VERSION = re.search(r'Version = "([\d.]+)"', (ROOT / "godot/scripts/Updater.cs").read_text(encoding="utf-8"))[1]
 START = f"SMB2-Definitive-Edition-{VERSION}-"
-LICENSE = ROOT / "godot/scripts/nes/LICENSE.nescafe.txt"
+LICENSE = BUILD / "LICENSE.txt"
+LICENSES = [ROOT / "godot/scripts/nes/LICENSE.nescafe.txt", ROOT / "godot/portal/LICENSE.txt", *sorted((ROOT / "godot/addons/webrtc_native").glob("LICENSE*"))]
 ISCC = pathlib.Path(os.environ.get("LOCALAPPDATA", ""), "Programs/Inno Setup 7/ISCC.exe")
 
 NOTE = """Super Mario Bros. 2 Definitive Edition - portable
@@ -127,6 +128,8 @@ if __name__ == "__main__":
         for build in builds:
             check(build, pieces)
     OUT.mkdir(parents=True, exist_ok=True)
+    LICENSE.write_text(("\n\n" + "=" * 78 + "\n\n").join(
+        f"{file.name.removeprefix('LICENSE.').removesuffix('.txt') if file.parent.name != 'portal' else 'mari0'}\n\n{file.read_text(encoding='utf-8')}" for file in LICENSES), encoding="utf-8")
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for job in [pool.submit(j) for _, jobs in chosen for j in jobs]:
             job.result()

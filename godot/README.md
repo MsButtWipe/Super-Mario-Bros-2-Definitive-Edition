@@ -89,9 +89,9 @@ controller takes them back. The wheel turned up is Up, the middle button Down,
 and the button in the corner (or a side button) pauses. Buttons, distance and
 cursor can be changed under Settings, Mouse.
 
-### Play Game
+### Playing alone
 
-There are three save files. Each has:
+Play, Solo. There are three save files. Each has:
 
 * **Story** - saved at every character select, so it continues with the same
   level, lives, continues and characters.
@@ -100,24 +100,46 @@ There are three save files. Each has:
 * **Marathon** - the whole game or a single level against the clock, with and
   without warps, best times, medals and a ghost of the best single-level run. The
   gold times in `Levels.cs` are estimates.
+* **Race** - through any level against up to seven others, the computer included.
+  The host picks the level, everybody votes between four, or everybody picks and one
+  is drawn. `styles/routes.json` has the way through every level for the computer
+  players, made by `../tools/level_routes`.
+* **35 Player Battle** - everybody plays the same levels with little time left.
+  Defeated enemies give time and go to somebody else. The computer plays for
+  everybody who is missing.
 
 Difficulty settings do not count in Marathon and the Yoshi Egg Hunt, and neither do the
-features from Super Mario Advance, except that the hunt uses the chosen layout
-and Robirdo. Levels appear there once they have been reached in Story, except in
-the Yoshi Egg Hunt.
+features from Super Mario Advance and the added moves, except that the hunt uses the
+chosen layout and Robirdo. Levels appear there once they have been reached in Story,
+except in the Yoshi Egg Hunt.
 
 Extras, Story tells the story of the original title screen and comes back.
 
+### Custom Levels
+
+Play, Custom Levels has a level editor for the mouse, a controller or fingers. A level
+has up to ten areas, with this game's tiles, enemies and bosses, and can be tried at any
+moment. Levels are files that end in `.smb2level`, and only have numbers in them: nothing
+from the ROM. They can be played alone, together on one device, and online, where the host
+sends the level to the others. `CustomLevel.cs` is the file, `CustomLoader.cs` puts it in
+the game, `LevelEditor.cs` is the editor and `LevelStudio.cs` makes its pictures from the
+player's ROM.
+
+### Profiles
+
+The last entry of the first menu. Each profile has its own saves, settings, mods, custom
+levels and account. The first one uses the data folder itself, so older saves are in it.
+
 ### Accounts
 
-Extras, Account signs a save file in to a Butt Wipe Account, the account for every
+Extras, Account signs a profile in to a Butt Wipe Account, the account for every
 Definitive Edition game (`../BUTT_WIPE_ACCOUNTS.md`). Progress is synced after
 saving. If the device and the account both have something new, the player chooses.
 Progress replaced by the account's is kept in `backup_slot_N` until the next time.
 
 **Extras > Account > Other Devices** brings the ROM and the mods to another device
 of the same player: through their own Google Drive, or directly over the same
-Wi-Fi. They never go through the account server. **What to Save** chooses what the
+Wi-Fi/LAN. They never go through the account server. **What to Save** chooses what the
 account keeps.
 
 ### Languages
@@ -127,7 +149,8 @@ ROM. `styles/languages.tsv` has one text on each line and one column for each
 language; an empty one means that it is the same as in English. The game's code
 uses the English text, and `scripts/Language.cs` finds the translation when it is
 drawn. `scripts/NesLetters.cs` has the letters the game's font lacks. To find
-texts without a translation, use `--report-texts`.
+texts without a translation, use `python ../tools/missing_texts.py`, or `--report-texts`
+while playing.
 
 ### Settings
 
@@ -135,12 +158,14 @@ texts without a translation, use `--report-texts`.
   On Android, Hide phone bars takes the place of mode.
 * **Audio** - volumes, menu sounds and music, audio when not focused, the version
   music and sound effects are from, voices.
-* **Visuals** - game style (Classic, All-Stars or Advance), text shadows, colours, scanlines, sprite flicker, flashes, shaking,
+* **Visuals** - the "Definitive" sign below the logo, game style (Classic, All-Stars or Advance), text shadows, colours, scanlines, sprite flicker, flashes, shaking,
   level timer, extra HUD, visible timers, shown buttons.
 * **Resource Packs** - see Mods.
-* **Gameplay** - physics style (Classic, All-Stars or Advance), fast forward, fast loading, slowdown, short cards, skip bonus
-  chance, auto run, pause unfocused, and the features from Super Mario Advance
-  below.
+* **Gameplay** - fast forward, fast loading, slowdown, short cards, skip bonus
+  chance, joining in a level, skipping cutscenes, split-screen, pause unfocused, and most
+  features from Super Mario Advance below.
+* **Moveset** - the added moves below, drop off vines, auto run and physics style
+  (Classic, All-Stars or Advance).
 * **Difficulty** - damage, infinite lives, starting lives, infinite continues, where
   the game goes on after a game over, level design, more hearts.
 * **Keyboard**, **Controller**, **Mouse** - bindings, deadzone, cursor, mouse play.
@@ -171,9 +196,30 @@ the Classic physics.
   a little shorter, and throws while running are faster.
 * The ending is still the NES one in every style.
 
+### Added moves
+
+All are off until they are turned on, under Moveset:
+
+* **Air Twirl** - its own button. A spinning jump, or a short rise in the air. Safe on
+  spikes.
+* **Ground Pound** - Down in the air.
+* **Wall Jump** - slide down a wall and jump off it.
+* **Dive** - its own button. A leap ahead that defeats enemies.
+* **Jump Buffer** - a jump pressed just before landing counts.
+* **Coyote Time** - so does one just after an edge.
+
+`Moveset.cs` has the moves. `moves/` has their pictures: a sheet for each Game Style, with
+two rows for each character (big and small). `MoveArt.cs` cuts them out.
+
+### Modifiers
+
+Chosen before a level or a story. One of them is the **Portal Gun** from mari0: aim with
+the mouse, the right stick or a finger, and shoot a blue and an orange portal. Players,
+enemies and items go through. `PortalGun.cs` has the rules, and `portal/` the pictures.
+
 ### From Super Mario Advance
 
-All are off until they are turned on, under Gameplay or Difficulty:
+All are off until they are turned on, under Gameplay, Moveset or Difficulty:
 
 * **Score** - points, and more for enemies beaten shortly after one another, up to
   an extra life.
@@ -188,10 +234,11 @@ All are off until they are turned on, under Gameplay or Difficulty:
 * **More Hearts** - a third mushroom in each level, for five hearts, and a heart
   for beating two enemies in a row.
 
-### Multiplayer
+### Playing together on one device
 
-Play Game, a file, Multiplayer, Local, for 2 to 4 players. Everybody presses jump
-on their own controls to join.
+Play, Local, for 2 to 8 players. Everybody presses jump on their own controls to join.
+The pause menu adds and removes players, and with **Join in a level** turned on, jump on
+unused controls adds a player in the middle of a level.
 
 * **Take Turns** - each player has their own game; after losing a life it is the
   next player's turn. Players can share the same controls: press jump twice.
@@ -210,24 +257,33 @@ their own view, so that nobody is brought back:
 
 * **None** - one picture for everyone (the default).
 * **Dynamic** - one picture while the players are close; it splits when they move apart.
-* **Static** - always split: halves for two players, quarters for three or four.
+* **Static** - always split: halves for two players, quarters for three or four, and
+  smaller parts for more.
 
 Arrows at the edge, drawn for each Game Style, point to players outside of the
 picture. They also show players on other devices, by name.
 `scripts/SplitScreen.cs` works out the views, `WideRendererViews.cs` draws them,
 and `OffCamera.cs` has the arrows.
 
-**Online** (2 to 8 devices): one player chooses Host Game and gets two codes, one for
-the internet and one for players on the same network. The others choose Join Game and
-type a code, or an IP address. A code is the address and port in another form, made and
-read by `scripts/HostCode.cs` as in Super Mario Bros. Definitive Edition, so no service
-in between is needed. Over the internet the host has to forward the port (UDP) in their
-router. The game only asks the router for the internet address; if it doesn't tell, the
-host can type it.
+### Online
 
-**Wi-Fi**: the same, for devices on one network. The host shows up in a list on the others,
-without a code. `scripts/WifiGames.cs` asks every address of the network on UDP port 25567,
-and hosts answer.
+Play, Online. Rooms are for 2 to 8 devices, and up to 35 in the battle.
+
+* **Code** - one player hosts and gets a code of six letters and numbers. The others type
+  it. `OnlineRoom.cs` connects them: a free Supabase project passes on the few messages with
+  which two games find each other, and then they talk to each other directly with WebRTC, or
+  over a relay (ExpressTURN) where a network doesn't allow that. The Butt Wipe Accounts
+  server has nothing to do with it.
+* **Wi-Fi/LAN** - for devices on one network. The host shows up in a list on the others.
+  `scripts/WifiGames.cs` asks every address of the network on UDP port 25567, and hosts
+  answer. If that is blocked, a longer code for the network works too (`HostCode.cs`).
+
+The host chooses the save, a custom level, a race or the battle, and the room stays when a
+game ends.
+
+WebRTC needs a library, `addons/webrtc_native`. On Windows and Linux the game is a single
+file, so `OnlineLibrary.cs` takes it out of the game and puts it in the data folder the
+first time somebody opens a room.
 
 Everybody plays their own game and sees the others in the same area, with names and
 chat (`T`, also in menus); players do not touch each other. A lost connection is tried
@@ -345,10 +401,13 @@ range (`700-800:Right` holds the key):
   in a level from 0. `--set SECTION/KEY=VALUE` - change a setting, which stays changed.
   `--type F:TEXT` - type.
 * `--together F:MODE:PLAYERS` - start `Turns`, `Coop` or `Versus`.
-* `--hold F-F:PLAYER=BUTTONS` - buttons for player 3 or 4, in hex as on an NES controller.
+* `--hold F-F:PLAYER=BUTTONS` - buttons for player 3 to 8, in hex as on an NES controller.
 * `--report-art`, `--report-sounds` - say what a style has no art for, and what is played.
 * `--pad F:BUTTON@DEVICE` - a button on another controller.
 * `--loopback` - online play only on this computer.
+* `--room-server URL`, `--room-code CODE` - use a pretend server for rooms, and a certain code.
+* `--level F:FILE` - play a custom level.
+* `--rivals N`, `--watch-computers` - how many computer players, and what they do.
 * `--account-server URL` - use a test server for accounts.
 * `--update-server URL` - use a pretend GitHub for updates.
 * `--update-system NAME` - which system the updater thinks this is, such as `Android`.
@@ -381,9 +440,18 @@ godot/
 │   ├── WideRenderer.cs    # draws the level beside the NES screen
 │   ├── WideLevel.cs       # makes the game use the wide picture for enemies
 │   ├── TallLevel.cs       # the same for vertical areas
-│   ├── HostCode.cs       # the codes for joining online
+│   ├── HostCode.cs        # the codes for players on the same network
+│   ├── OnlineRoom.cs      # rooms with a short code, OnlineLibrary.cs what they need
 │   ├── Online.cs          # online play, and drawing other players and ghosts
-│   ├── LevelRun.cs        # story, marathon and challenge runs, and their clock
+│   ├── LevelRun.cs        # story, marathon and egg hunt runs, and their clock
+│   ├── Race.cs            # races, RaceTrack.cs and LevelRoutes.cs the way
+│   ├── Battle.cs          # the 35 player battle, BattleMaps.cs its small pictures
+│   ├── CustomLevel.cs     # levels made by players, with CustomLoader, CustomParts,
+│   │                      # LevelEditor and LevelStudio
+│   ├── Profiles.cs        # player profiles
+│   ├── Moveset.cs         # the added moves, MoveArt.cs their pictures
+│   ├── PortalGun.cs       # the modifier from mari0
+│   ├── Backstage.cs       # work in the background that has to end before the game closes
 │   ├── Progress.cs        # save files
 │   ├── Accounts.cs        # Butt Wipe Accounts
 │   ├── Touch.cs           # buttons on the screen, for phones
@@ -420,11 +488,18 @@ godot/
 ## Not done yet
 
 * Leaderboards.
+* Playing in a browser. Godot can't export C# games to the web yet:
+  https://github.com/godotengine/godot/pull/106125
 * Save states.
 
 ## Licensing and legal notes
 
 * Nescafe is MIT licensed - see `scripts/nes/LICENSE.nescafe.txt`.
+* The portal gun's pictures and rules come from mari0 by Maurice Guégan (Stabyourself), MIT
+  licensed - see `portal/LICENSE.txt`.
+* The library for online rooms and what it is made of have their licenses in
+  `addons/webrtc_native/`. `tools/make_release.py` puts all of them in the `LICENSE.txt` that
+  comes with the game.
 * The SMB2 disassembly has no license and is a disassembly of a Nintendo game;
   Super Mario Bros. 2 is copyright Nintendo. Use your own legally obtained ROM.
 * `styles/` has graphics, music, sounds and levels from Super Mario All-Stars and

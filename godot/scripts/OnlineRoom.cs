@@ -85,6 +85,11 @@ public partial class OnlineRoom : Node
 
     public async Task<string> Host()
     {
+        if (!OnlineLibrary.Load())
+        {
+            return "rooms";
+        }
+
         _hosting = true;
 
         for (var i = 0; i < 5; i++)
@@ -127,6 +132,11 @@ public partial class OnlineRoom : Node
 
     public async Task<string> Join(string code)
     {
+        if (!OnlineLibrary.Load())
+        {
+            return "rooms";
+        }
+
         Code = Tidy(code);
         _mark = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
 

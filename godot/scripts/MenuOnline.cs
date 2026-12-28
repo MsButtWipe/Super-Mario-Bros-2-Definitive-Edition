@@ -315,7 +315,7 @@ public partial class MenuOverlay
             return "WAITING FOR THE HOST TO START\n" + players;
         }
 
-        return Net.Hosting && names.Count == 1 ? "GIVE THIS CODE TO THE OTHERS. CHOOSE IT TO COPY IT. THE GAMES CONNECT DIRECTLY, SO SOMEONE DETERMINED COULD FIND YOUR IP.\n" + players : players;
+        return Net.Hosting && names.Count == 1 ? "GIVE THIS CODE TO THE OTHERS. CHOOSE IT TO COPY IT. THEY COULD FIND OUT YOUR IP." : players;
     }
 
     // --- Entering text -------------------------------------------------------

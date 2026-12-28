@@ -17,7 +17,7 @@ namespace Smb2Godot;
 /// </summary>
 public static class BattleMaps
 {
-    private const string Folder = "user://battle_maps/1";
+    private static string Folder => DataFolder.At("battle_maps/1");
 
     /// <summary>How many pixels of the level are one of the picture.</summary>
     public const int Scale = 4;
