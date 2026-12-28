@@ -26,7 +26,8 @@ public static class Language
     private static readonly string[] WithNames =
     {
         "MADE {0}", "{0} JOINED", "{0} LEFT", "{0} STARTED {1}", "{0} HAS ANOTHER VERSION", "SECOND PLAYER ON THIS KEYBOARD: PRESS {0}.",
-        "PLAYERS {0} OF {1}: {2}", "PLAYER {0}: {1}", "FILE {0} - {1}",
+        "PLAYERS {0} OF {1}: {2}", "PLAYER {0}: {1}", "FILE {0} - {1}", "{0} IS OUT!", "{0} IS THERE", "{0} WON", "{0} PICKS",
+        "PICKED BY {0}!", "BY {0}",
     };
 
     private sealed record Pattern(Regex English, string Text);
@@ -78,7 +79,7 @@ public static class Language
             var pattern = Regex.Replace(Regex.Escape(english), @"\\\{(\d)}", m =>
             {
                 part++;
-                var number = !names || (english[0] is 'P' or 'F' && part == 1);
+                var number = !names || (part == 1 && (english.StartsWith("PLAYER") || english.StartsWith("FILE")));
                 return number ? @"([\d.:/,*%-]+(?: [\d:]+)?)" : "(.+)";
             });
             Patterns.Add(new Pattern(new Regex("^" + pattern + "$", RegexOptions.CultureInvariant), text));

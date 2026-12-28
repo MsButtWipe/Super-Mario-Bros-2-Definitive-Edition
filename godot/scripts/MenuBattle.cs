@@ -110,8 +110,8 @@ public partial class MenuOverlay
 
             case Page.BattleHow:
                 DrawCentered("HOW TO PLAY", 26, SelectedColor);
-                DrawNote("DEFEAT ENEMIES TO WIN TIME. THEY GO TO SOMEONE ELSE, AND OTHERS SEND YOU THEIRS IN GREY. ENEMIES, CHERRIES AND COINS PAY FOR ITEMS: TAB, BACK BUTTON OR A TAP ON IT. "
-                    + "CHOOSE WHOM TO ATTACK WITH 1 TO 4, THE RIGHT STICK OR A TAP. Q AND E OR THE TRIGGERS PICK ONE PLAYER.", 42, TextColor);
+                DrawNote(Language.T("DEFEAT ENEMIES TO WIN TIME. THEY GO TO SOMEONE ELSE, AND OTHERS SEND YOU THEIRS IN GREY. ENEMIES, CHERRIES AND COINS PAY FOR ITEMS: TAB, BACK BUTTON OR A TAP ON IT.") + " "
+                    + Language.T("CHOOSE WHOM TO ATTACK WITH 1 TO 4, THE RIGHT STICK OR A TAP. Q AND E OR THE TRIGGERS PICK ONE PLAYER."), 42, TextColor);
                 DrawList();
                 break;
 

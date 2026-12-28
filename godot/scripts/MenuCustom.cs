@@ -202,7 +202,7 @@ public partial class MenuOverlay
     {
         Item("BACK TO THE LEVEL", Close),
         Item("TRY IT", _main.TryLevel),
-        Item("SAVE", SaveMade),
+        Item("SAVE IT", SaveMade),
         Item("ABOUT THE LEVEL", () => GoTo(Page.EditorLevel)),
         Item("AREAS", () => GoTo(Page.EditorArea)),
         Choice("GRID", "custom/grid", "", OnOff),
