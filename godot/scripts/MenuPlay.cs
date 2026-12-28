@@ -40,12 +40,17 @@ public partial class MenuOverlay
         Item("BACK", Back),
     };
 
-    private List<MenuItem> ConnectItems() => new()
+    private List<MenuItem> ConnectItems()
     {
-        Item("CODE", () => OpenOnline(false), "PLAY OVER THE INTERNET"),
-        Item("WI-FI/LAN", () => OpenOnline(true), "PLAY WITH PEOPLE ON\nTHE SAME NETWORK"),
-        Item("BACK", Back),
-    };
+        var items = new List<MenuItem> { Item("CODE", () => OpenOnline(false), "PLAY OVER THE INTERNET"), Item("BACK", Back) };
+
+        if (!WebPage.Is)
+        {
+            items.Insert(1, Item("WI-FI/LAN", () => OpenOnline(true), "PLAY WITH PEOPLE ON\nTHE SAME NETWORK"));
+        }
+
+        return items;
+    }
 
     private void OpenPlay()
     {
@@ -284,7 +289,7 @@ public partial class MenuOverlay
 
     private double _cardTime;
 
-    /// <summary>A character from the front, in the look that is chosen.</summary>
+    /// <summary>A character from the side, in the look that is chosen.</summary>
     private Texture2D Person(int character)
     {
         var style = _settings.VisualStyle;
@@ -292,7 +297,7 @@ public partial class MenuOverlay
         if (!_people.TryGetValue((style, character), out var picture))
         {
             var colors = style == Styles.Classic ? Array.ConvertAll(NesColors[character], _main.NesColor) : null;
-            _people[(style, character)] = picture = ImageTexture.CreateFromImage(MoveArt.Picture(style, character, MoveArt.Front, colors));
+            _people[(style, character)] = picture = ImageTexture.CreateFromImage(MoveArt.Picture(style, character, MoveArt.Side, colors));
         }
 
         return picture;

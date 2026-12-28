@@ -351,6 +351,7 @@ public sealed class Moveset
             mover.Kind = Kind.Slide;
             mover.Side = way;
             mover.FallOff = 0;
+            ram.Write(Direction, (byte)(way < 0 ? 1 : 0)); // the back is to the wall
         }
     }
 
