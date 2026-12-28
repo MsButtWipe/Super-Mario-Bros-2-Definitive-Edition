@@ -88,6 +88,12 @@ def loaded():
     return bool(pid) and "Loading ROM" in adb("logcat", "-d", f"--pid={pid}")
 
 
+def rom_screen():
+    """The picture while loading has the same red, so the game also has to run already."""
+    pid = running()
+    return bool(pid) and "OnGodotMainLoopStarted" in adb("logcat", "-d", f"--pid={pid}") and red_corner()
+
+
 def start():
     adb("shell", "am", "start", "-n", f"{GAME}/com.godot.game.GodotAppLauncher")
 
@@ -107,12 +113,15 @@ time.sleep(15)
 adb("logcat", "-c")
 
 start()
-shown = wait("rom_screen", red_corner)
+shown = wait("rom_screen", rom_screen)
+if shown:
+    time.sleep(10)
+    shown = rom_screen()
 if not shown and "wm_relaunch_resume_activity" in adb("logcat", "-d", "-b", "events"):
     print("The phone installed its theme only now, and closed the game for it. Once more:")
     failed.clear()
     start()
-    shown = wait("rom_screen", red_corner)
+    shown = wait("rom_screen", rom_screen)
 if not shown:
     # Without the first screen, nothing after it can work: say why instead.
     print("Running:", running() or "no")
