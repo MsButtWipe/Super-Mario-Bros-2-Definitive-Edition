@@ -128,7 +128,7 @@ public sealed class Moveset
                 return 0;
             }
 
-            return mover.Turns ? (Turn & 1) == 0 ? 0 : Turn == 1 ? MoveArt.Front : MoveArt.Back : mover.Kind switch
+            return mover.Turns ? (Turn & 1) == 0 ? MoveArt.Side : Turn == 1 ? MoveArt.Front : MoveArt.Back : mover.Kind switch
             {
                 Kind.Slide => MoveArt.Slide,
                 Kind.Dive => MoveArt.Dive,

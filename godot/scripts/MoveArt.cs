@@ -11,7 +11,7 @@ namespace Smb2Godot;
 /// </summary>
 public static class MoveArt
 {
-    public const int Front = 1, Back = 2, Slide = 3, Kick = 4, Dive = 5, Pound = 6, Count = 6;
+    public const int Front = 1, Back = 2, Slide = 3, Kick = 4, Dive = 5, Pound = 6, Side = 7, Count = 7;
 
     /// <summary>Each picture is this wide and high, with the player's feet at its bottom.</summary>
     public const int Size = 32;
