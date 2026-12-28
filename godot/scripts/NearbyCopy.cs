@@ -56,6 +56,7 @@ public partial class NearbyCopy : Node
         var here = Loopback ? "127.0.0.1" : "*";
 
         // A second copy of the game on this device gets another port, and finds the first one through the usual port.
+        _socket.SetBroadcastEnabled(!Loopback);
         return _keys.Count > 0 && (_socket.Bind(Port, here) == Error.Ok || _socket.Bind(0, here) == Error.Ok);
     }
 
@@ -136,7 +137,7 @@ public partial class NearbyCopy : Node
         {
             _lookWait = LookEvery;
 
-            foreach (var place in Loopback ? new[] { "127.0.0.1" } : WifiGames.Nearby())
+            foreach (var place in Loopback ? new[] { "127.0.0.1" } : WifiGames.PlacesNearby())
             {
                 _toAsk.Push(place);
             }

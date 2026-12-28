@@ -23,19 +23,19 @@ public sealed class Appearance
 
 /// <summary>
 /// Playing online, the way Super Mario World Definitive Edition does it: one
-/// player hosts and the others join with a code made from that device's
-/// address (see HostCode). The host picks the save that everybody
+/// player hosts and the others join with a short code (see OnlineRoom), or find
+/// the game on their network (see WifiGames). The host picks the save that everybody
 /// plays, and can let the others pick too. Everybody else plays along without
 /// touching their own saves, sees the others who are in the same place, and can chat.
 /// </summary>
 public partial class Online : Node
 {
     private const string Game = "SMB2DE";
-    private const byte Version = 2;
+    private const byte Version = 3;
     public const int MaxPlayers = 8;
     private const int MaxOthers = MaxPlayers - 1;
     private const int MaxSprites = 24;
-    private const double ConnectTime = 6;
+    private const double ConnectTime = 6, HelloTime = 6;
     private const double GoodbyeTime = 0.4; // how long the others get to hear that the host stopped
     private const double RejoinWait = 3;
     private const int RejoinTries = 5;
@@ -68,6 +68,8 @@ public partial class Online : Node
     private readonly Dictionary<long, Other> _others = new();
     private readonly List<Line> _lines = new();
     private SceneMultiplayer _net;
+    private OnlineRoom _room; // while hosting one, and until this player is in one
+    private readonly Dictionary<long, double> _strangers = new(); // who still has to say hello, and until when
     private double _time;
     private double _connecting;
     private double _send;
@@ -75,7 +77,7 @@ public partial class Online : Node
     /// <summary>Only reachable from this computer, for testing.</summary>
     public bool Loopback { get; init; }
 
-    public bool Active => _net != null || Rejoining;
+    public bool Active => _net != null || _room != null || Rejoining;
     public bool Connected { get; private set; }
 
     /// <summary>The connection was lost, and is tried again for a while.</summary>
@@ -85,12 +87,8 @@ public partial class Online : Node
     public bool InRoom => Connected || Rejoining;
     public bool CanChat => Connected;
 
-    /// <summary>The address this network has on the internet, or nothing if the router doesn't tell.</summary>
-    public string InternetAddress { get; set; } = "";
-    public bool AskingRouter { get; private set; }
-
-    /// <summary>The code for players who are not on the same network.</summary>
-    public string InternetCode => HostCode.Make(InternetAddress, Port);
+    /// <summary>The code of the room this player is in or wants to be in, or nothing without one.</summary>
+    public string RoomCode { get; private set; } = "";
 
     /// <summary>The code for players on the same network.</summary>
     public string NetworkCode => HostCode.Make(_ownAddress, Port);
@@ -109,7 +107,7 @@ public partial class Online : Node
     /// <summary>How this player looks now, or null when not in a level.</summary>
     public Appearance Own { get; set; }
 
-    /// <summary>What went wrong, as one word: port, offline, full, lost or closed.</summary>
+    /// <summary>What went wrong, as one word: port, offline, full, lost, closed, rooms, no_room or no_way.</summary>
     public event Action<string> Problem;
 
     /// <summary>The connection was made, or something else about it is new.</summary>
@@ -156,25 +154,56 @@ public partial class Online : Node
         Finder.Changed += () => Changed?.Invoke();
     }
 
-    public void Host()
+    /// <summary>Hosts for everyone who gets the code.</summary>
+    public async void Host()
     {
-        if (!Host(_settings.OnlinePort, false))
+        Leave();
+        FinishGoodbye(true);
+        var room = OpenRoom();
+        Changed?.Invoke();
+        var problem = await room.Host();
+
+        if (_room != room)
         {
-            Problem?.Invoke("port");
+            return;
         }
+
+        if (problem != "")
+        {
+            Leave();
+            Problem?.Invoke(problem);
+            return;
+        }
+
+        RoomCode = room.Code;
+        Begin(room.Peer);
     }
 
-    /// <summary>Hosts for the people on this Wi-Fi, who find the game by themselves.</summary>
+    private OnlineRoom OpenRoom()
+    {
+        CloseRoom();
+        AddChild(_room = new OnlineRoom { Room = MaxOthers });
+        return _room;
+    }
+
+    private void CloseRoom()
+    {
+        var room = _room;
+        _room = null;
+        room?.Close();
+    }
+
+    /// <summary>Hosts for the people on this network, who find the game by themselves.</summary>
     public void HostOverWifi()
     {
         // Another game on this device, such as a server for something else, can be using a port already.
-        if (!Enumerable.Range(DefaultPort, PortsToTry).Any(port => Host(port, true)))
+        if (!Enumerable.Range(DefaultPort, PortsToTry).Any(HostOverWifi))
         {
             Problem?.Invoke("port");
         }
     }
 
-    private bool Host(int port, bool overWifi)
+    private bool HostOverWifi(int port)
     {
         Leave();
         FinishGoodbye(true);
@@ -191,23 +220,26 @@ public partial class Online : Node
             return false;
         }
 
+        (Port, OverWifi) = (port, true);
+        _ownAddress = LocalAddress();
+        Begin(peer);
+        _answers.StartAnswering(() => (OwnName, Port, _others.Count + 1));
+        return true;
+    }
+
+    private void Begin(MultiplayerPeer peer)
+    {
         Use(peer);
         Hosting = Connected = true;
         OthersPick = _settings["online/others_pick"] == 1;
-        (Port, OverWifi) = (port, overWifi);
-        _ownAddress = LocalAddress();
-
-        if (OverWifi)
-        {
-            _answers.StartAnswering(() => (OwnName, Port, _others.Count + 1));
-        }
-        else
-        {
-            AskRouter();
-        }
-
         Changed?.Invoke();
-        return true;
+    }
+
+    public void JoinRoom(string code)
+    {
+        Leave();
+        RoomCode = OnlineRoom.Tidy(code);
+        Connect();
     }
 
     public void Join(string address, int port, bool overWifi = false)
@@ -218,8 +250,39 @@ public partial class Online : Node
         Connect();
     }
 
+    private async void ConnectToRoom()
+    {
+        var room = OpenRoom();
+        room.PeerMade += peer =>
+        {
+            Use(peer);
+            _connecting = OnlineRoom.JoinTime * 2; // the room itself gives up before that
+        };
+        var problem = await room.Join(RoomCode);
+
+        if (_room != room)
+        {
+            return;
+        }
+
+        if (problem != "")
+        {
+            Fail(problem);
+        }
+        else
+        {
+            CloseRoom(); // the way in is no longer needed
+        }
+    }
+
     private void Connect()
     {
+        if (RoomCode != "")
+        {
+            ConnectToRoom();
+            return;
+        }
+
         var peer = new ENetMultiplayerPeer();
 
         if (peer.CreateClient(_host.Address, _host.Port) != Error.Ok)
@@ -248,55 +311,7 @@ public partial class Online : Node
         Problem?.Invoke(reason);
     }
 
-    /// <summary>
-    /// Asks the router for the address the internet sees. It only asks: no
-    /// setting of the router is changed.
-    /// </summary>
-    private void AskRouter()
-    {
-        if (Loopback || AskingRouter || InternetAddress != "")
-        {
-            return;
-        }
-
-        AskingRouter = true;
-
-        System.Threading.Tasks.Task.Run(() =>
-        {
-            var found = "";
-
-            try
-            {
-                using var router = new Upnp();
-
-                if (router.Discover(2000, 2, "InternetGatewayDevice") == (int)Upnp.UpnpResult.Success)
-                {
-                    found = router.QueryExternalAddress();
-                }
-            }
-            catch (Exception e)
-            {
-                GD.PushWarning("The router didn't answer: " + e.GetType().Name);
-            }
-
-            Callable.From(() =>
-            {
-                AskingRouter = false;
-
-                if (InternetAddress == "" && HostCode.IsPublic(found))
-                {
-                    InternetAddress = found;
-                }
-
-                if (IsInstanceValid(this))
-                {
-                    Changed?.Invoke();
-                }
-            }).CallDeferred();
-        });
-    }
-
-    private void Use(ENetMultiplayerPeer peer)
+    private void Use(MultiplayerPeer peer)
     {
         var net = _net = new SceneMultiplayer { RootPath = GetPath(), MultiplayerPeer = peer };
         _net.PeerConnected += id =>
@@ -309,13 +324,19 @@ public partial class Online : Node
             if (Hosting && _others.Count >= MaxOthers)
             {
                 Send(Full, id, _ => { });
+                _strangers[id] = _time + 1;
                 return;
             }
 
-            if (Hosting || id == 1)
+            if (Hosting)
+            {
+                _strangers[id] = _time + HelloTime;
+            }
+
+            if (peer is ENetMultiplayerPeer direct && (Hosting || id == 1))
             {
                 // Notices a lost connection after 5 to 12 seconds, instead of up to 30
-                peer.GetPeer((int)id)?.SetTimeout(32, 5000, 12000);
+                direct.GetPeer((int)id)?.SetTimeout(32, 5000, 12000);
             }
 
             Send(Hello, id, w =>
@@ -345,7 +366,7 @@ public partial class Online : Node
 
             Changed?.Invoke();
         };
-        _net.ConnectionFailed += () => Later(net, () => Fail("offline"));
+        _net.ConnectionFailed += () => Later(net, () => Fail(RoomCode != "" ? "no_way" : "offline"));
         _net.ServerDisconnected += () => Later(net, Rejoin);
     }
 
@@ -374,8 +395,10 @@ public partial class Online : Node
 
     private void Close()
     {
+        CloseRoom();
         _net?.MultiplayerPeer?.Close();
         _net = null;
+        _strangers.Clear();
         Connected = Hosting = OthersPick = false;
         Picked = null;
         _others.Clear();
@@ -394,6 +417,7 @@ public partial class Online : Node
         }
 
         Rejoining = OverWifi = false;
+        RoomCode = "";
         _answers?.Stop();
         Close();
     }
@@ -457,7 +481,7 @@ public partial class Online : Node
         {
             _wait -= delta;
 
-            if (Rejoining && _wait <= 0)
+            if (Rejoining && _room == null && _wait <= 0)
             {
                 _tries--;
                 Connect();
@@ -484,6 +508,12 @@ public partial class Online : Node
             var part = Math.Abs(other.Look.X - other.X) + Math.Abs(other.Look.Y - other.Y) > 80 ? 1 : 1 - Math.Exp(-delta * 25);
             other.X += (other.Look.X - other.X) * part;
             other.Y += (other.Look.Y - other.Y) * part;
+        }
+
+        foreach (var id in _strangers.Where(s => s.Value < _time).Select(s => s.Key).ToArray())
+        {
+            _strangers.Remove(id);
+            _net.DisconnectPeer((int)id);
         }
 
         _send -= delta;
@@ -518,7 +548,7 @@ public partial class Online : Node
         writer.Write(kind);
         write(writer);
         _net.SendBytes(data.ToArray(), (int)to,
-            reliable ? MultiplayerPeer.TransferModeEnum.Reliable : MultiplayerPeer.TransferModeEnum.UnreliableOrdered, reliable ? 0 : 1);
+            reliable ? MultiplayerPeer.TransferModeEnum.Reliable : MultiplayerPeer.TransferModeEnum.UnreliableOrdered);
     }
 
     private void SendOwn()
@@ -650,6 +680,8 @@ public partial class Online : Node
 
     private void OnGone(long id)
     {
+        _strangers.Remove(id);
+
         if (_others.Remove(id, out var other))
         {
             AddLine(Language.T(other.Name + " LEFT"), NoticeColor);
@@ -707,6 +739,7 @@ public partial class Online : Node
                 }
 
                 _others[id] = new Other { Name = name, Number = number };
+                _strangers.Remove(id);
                 AddLine(Language.T(name + " JOINED"), NoticeColor);
 
                 if (Hosting)

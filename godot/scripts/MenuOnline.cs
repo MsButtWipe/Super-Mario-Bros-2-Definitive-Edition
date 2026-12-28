@@ -28,8 +28,7 @@ public partial class MenuOverlay
     private int _letterColumn;
     private bool _letters;
     private string _netError = "";
-    private string _internetIp = "";
-    private bool _overWifi; // the menu is about Wi-Fi, not about the internet
+    private bool _overWifi; // the menu is about the own network, not about the internet
 
     /// <summary>Writing a message. This player's own game waits meanwhile, and so does any menu underneath.</summary>
     public bool Chatting => IsOpen && _root == Page.Text;
@@ -48,13 +47,13 @@ public partial class MenuOverlay
 
         if (Net.Active)
         {
-            return new List<MenuItem> { Item("CANCEL", () => { Net.Leave(); GoTo(_overWifi ? Page.Wifi : Page.Code); }) };
+            return new List<MenuItem> { Item("CANCEL", () => { Net.Leave(); GoTo(StartPage); }) };
         }
 
         return new List<MenuItem>
         {
             TextItem("NAME", () => _settings.OnlineName, Online.NameLength, t => _settings.OnlineName = Online.Clean(t, Online.NameLength)),
-            Item("HOST GAME", () => GoTo(Page.Host)),
+            Item("HOST GAME", () => { Net.Host(); RefreshOnline(); }),
             Item("JOIN GAME", () => GoTo(Page.Code)),
             Item("BACK", Back),
         };
@@ -118,19 +117,9 @@ public partial class MenuOverlay
             void Change() => Net.SetOthersPick(!Net.OthersPick);
             items.Add(new() { Label = "OTHERS PICK SAVE", Value = () => OnOff[Net.OthersPick ? 1 : 0], Activate = Change, Adjust = _ => Change() });
 
-            if (!_overWifi)
-            {
-                items.Add(new() { Label = "INTERNET", Value = () => Net.AskingRouter ? "..." : CodeOr(Net.InternetCode), Activate = () => CopyCode(Net.InternetCode, "no_internet") });
-            }
-
-            items.Add(new() { Label = "AT HOME", Value = () => CodeOr(Net.NetworkCode), Activate = () => CopyCode(Net.NetworkCode, "no_network") });
-
-            // The router didn't tell, so the host can type it.
-            if (!_overWifi && !Net.AskingRouter && (Net.InternetAddress == "" || _internetIp != ""))
-            {
-                // An address that made a code doesn't have to stay in sight.
-                items.Add(TextItem("INTERNET IP", () => Net.InternetAddress != "" ? new string('*', 8) : _internetIp, 15, SetInternetIp));
-            }
+            // On the own network the code stands for this device's address, for when the list doesn't show the game.
+            string Code() => _overWifi ? Net.NetworkCode : OnlineRoom.Shown(Net.RoomCode);
+            items.Add(new() { Label = _overWifi ? "AT HOME" : "ROOM CODE", Value = () => Code() is { Length: > 0 } code ? code : "?", Activate = () => CopyCode(Code()) });
         }
 
         items.Add(Item(Net.Hosting ? "STOP HOSTING" : "LEAVE GAME", () => { Net.Leave(); GoTo(StartPage); }));
@@ -156,43 +145,18 @@ public partial class MenuOverlay
         }
     }
 
-    private static string CodeOr(string code) => code == "" ? "?" : code;
-
-    private void CopyCode(string code, string otherwise)
+    private void CopyCode(string code)
     {
         if (code != "")
         {
             DisplayServer.ClipboardSet(code);
             ShowMessage("COPIED. PASTE IT SOMEWHERE.");
         }
-        else if (!Net.AskingRouter)
+        else
         {
-            _netError = otherwise;
+            _netError = "no_network";
         }
     }
-
-    private void SetInternetIp(string text)
-    {
-        _internetIp = text.Trim();
-        Net.InternetAddress = HostCode.IsPublic(_internetIp) ? _internetIp : "";
-        _typingError = _internetIp != "" && Net.InternetAddress == "" ? "internet_ip" : "";
-    }
-
-    private List<MenuItem> HostItems() => new()
-    {
-        TextItem("PORT", () => _settings.OnlinePort.ToString(), 5, SetPort),
-        Item("HOST GAME", () =>
-        {
-            _internetIp = "";
-            Net.Host();
-
-            if (Net.Hosting)
-            {
-                GoTo(Page.Online);
-            }
-        }),
-        Item("BACK", Back),
-    };
 
     private List<MenuItem> CodeEntryItems() => new()
     {
@@ -212,18 +176,6 @@ public partial class MenuOverlay
         };
     }
 
-    private void SetPort(string text)
-    {
-        if (int.TryParse(text, out var port) && port is >= 1024 and <= 65535)
-        {
-            _settings.OnlinePort = port;
-        }
-        else
-        {
-            _typingError = "port";
-        }
-    }
-
     private void JoinOnline()
     {
         var typed = _settings.OnlineAddress;
@@ -235,6 +187,15 @@ public partial class MenuOverlay
             return;
         }
 
+        if (OnlineRoom.IsCode(typed))
+        {
+            GoTo(Page.Online);
+            Net.JoinRoom(typed);
+            RefreshOnline();
+            return;
+        }
+
+        // The longer codes of games on the own network, which stand for an address.
         if (place == null && HostCode.LooksLikeOne(typed))
         {
             _netError = "code";
@@ -280,7 +241,7 @@ public partial class MenuOverlay
 
     public void ShowOnlineProblem(string problem)
     {
-        if (!IsOpen || _page is not (Page.Online or Page.Wifi or Page.Host or Page.Code))
+        if (!IsOpen || _page is not (Page.Online or Page.Wifi or Page.Code))
         {
             ShowMessage(problem == "closed" ? "THE HOST STOPPED THE GAME" : "LOST THE CONNECTION");
             return;
@@ -288,7 +249,7 @@ public partial class MenuOverlay
 
         if (_page == Page.Online)
         {
-            GoTo(problem is "offline" or "full" && !_overWifi ? Page.Code : StartPage);
+            GoTo(!_overWifi && (problem is "offline" or "full" or "no_room" or "no_way" || (problem == "rooms" && Net.RoomCode != "")) ? Page.Code : StartPage);
         }
 
         _netError = problem;
@@ -296,15 +257,16 @@ public partial class MenuOverlay
 
     private string OnlineErrorText(string error) => error switch
     {
-        "offline" when _overWifi => "COULD NOT CONNECT. CHECK THAT BOTH DEVICES ARE ON THE SAME WI-FI.",
+        "offline" when _overWifi => "COULD NOT CONNECT. CHECK THAT BOTH DEVICES ARE ON THE SAME NETWORK.",
         "" => "",
         "full" => "THAT GAME IS FULL.",
         "port" => "THAT PORT CAN'T BE USED.",
         "address" => "TYPE A CODE FIRST.",
         "code" => "THERE IS A MISTAKE IN THAT CODE.",
-        "no_internet" => "YOUR ROUTER DIDN'T TELL YOUR INTERNET ADDRESS. TYPE IT IN INTERNET IP TO GET A CODE.",
+        "rooms" => "ONLINE ROOMS CAN'T BE REACHED RIGHT NOW. TRY AGAIN LATER.",
+        "no_room" => "NO ROOM HAS THAT CODE. CHECK IT, AND THAT THE GAME IS BEING HOSTED.",
+        "no_way" => "FOUND THE ROOM, BUT COULD NOT CONNECT. TRY AGAIN, OR ANOTHER NETWORK.",
         "no_network" => "THIS DEVICE ISN'T ON A NETWORK.",
-        "internet_ip" => "THAT ISN'T AN INTERNET ADDRESS.",
         "lost" => "LOST THE CONNECTION TO THE HOST.",
         "closed" => "THE HOST STOPPED THE GAME.",
         _ => "COULD NOT CONNECT. CHECK THE CODE, AND THAT THE GAME IS BEING HOSTED.",
@@ -313,17 +275,15 @@ public partial class MenuOverlay
     private void DrawOnline()
     {
         DrawPanel(Panel);
-        DrawCentered(_page switch { Page.Host => "HOST GAME", Page.Code => "JOIN GAME", _ => Net.Hosting ? "HOSTING" : _overWifi ? "WI-FI" : "ONLINE" }, 30, SelectedColor);
+        DrawCentered(_page switch { Page.Code => "JOIN GAME", _ => Net.Hosting ? "HOSTING" : _overWifi ? "WI-FI/LAN" : "CODE" }, 30, SelectedColor);
         DrawList();
 
         var note = _page switch
         {
-            Page.Host => "THE OTHERS JOIN WITH A CODE. IT KEEPS YOUR IP OUT OF SIGHT, BUT SOMEONE DETERMINED COULD STILL FIND IT.\n"
-                + $"OVER THE INTERNET, YOUR ROUTER HAS TO FORWARD UDP PORT {_settings.OnlinePort} TO THIS DEVICE.",
-            Page.Code => "TYPE OR PASTE THE CODE FROM THE PLAYER WHO HOSTS. AN IP ADDRESS WORKS TOO.",
+            Page.Code => "TYPE OR PASTE THE CODE FROM THE PLAYER WHO HOSTS.",
             Page.Wifi when !Net.Finder.HasNetwork => OnlineErrorText("no_network"),
             Page.Wifi => Net.Finder.Games.Any() ? "CHOOSE A GAME TO JOIN IT."
-                : "LOOKING FOR GAMES ON THIS WI-FI... ONE PLAYER HOSTS, AND THE GAME SHOWS UP HERE FOR THE OTHERS.",
+                : "LOOKING FOR GAMES ON THIS NETWORK... ONE PLAYER HOSTS, AND THE GAME SHOWS UP HERE FOR THE OTHERS.",
             _ => Net.Rejoining ? "CONNECTION LOST. TRYING AGAIN..." : Net.Connected ? RoomNote() : Net.Active ? "PLEASE WAIT..."
                 : "THE HOST PICKS THE SAVE, AND EVERYONE SEES THE OTHERS IN THE SAME LEVEL.",
         };
@@ -338,7 +298,7 @@ public partial class MenuOverlay
 
         if (Net.Hosting && Net.OverWifi && names.Count == 1)
         {
-            return "THE OTHERS FIND THIS GAME UNDER MULTIPLAYER, WI-FI. IF NOT, THIS CODE WORKS IN ONLINE.";
+            return "THE OTHERS FIND THIS GAME UNDER ONLINE, WI-FI/LAN. IF NOT, THIS CODE WORKS UNDER CODE.";
         }
 
         if (!Net.MayPick && !Net.CanJoinIn)
@@ -346,7 +306,7 @@ public partial class MenuOverlay
             return "WAITING FOR THE HOST TO START\n" + players;
         }
 
-        return Net.Hosting && names.Count == 1 ? "CHOOSE A CODE TO COPY IT. AT HOME IS FOR PLAYERS ON THE SAME NETWORK.\n" + players : players;
+        return Net.Hosting && names.Count == 1 ? "GIVE THIS CODE TO THE OTHERS. CHOOSE IT TO COPY IT. THE GAMES CONNECT DIRECTLY, SO SOMEONE DETERMINED COULD FIND YOUR IP.\n" + players : players;
     }
 
     // --- Entering text -------------------------------------------------------

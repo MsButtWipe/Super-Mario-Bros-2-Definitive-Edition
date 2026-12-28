@@ -8,9 +8,9 @@ using System.Text.Json;
 namespace Smb2Godot;
 
 /// <summary>
-/// Lets the games that are hosted on a Wi-Fi network show up on the other
-/// devices there, without any code. The device that looks asks every address of
-/// the network, because asking everyone at once isn't allowed on phones, and
+/// Lets the games that are hosted on a network, over Wi-Fi or a cable, show up
+/// on the other devices there, without any code. The device that looks asks every
+/// address, because asking everyone at once isn't allowed on all phones, and
 /// every host answers it: find {game}, here {game, id, name, port, n}. Nothing
 /// leaves the network. The same as WifiGames.gd in Super Mario Bros. Definitive
 /// Edition, but each game only sees its own.
@@ -66,6 +66,7 @@ public partial class WifiGames : Node
     {
         Stop();
         _socket.Bind(0, Here);
+        _socket.SetBroadcastEnabled(!Loopback);
     }
 
     public void Stop()
@@ -80,13 +81,54 @@ public partial class WifiGames : Node
     public override void _ExitTree() => Stop();
 
     /// <summary>Every address of the networks this device is on. None without a network.</summary>
-    private string[] PlacesToAsk() => Loopback ? new[] { "127.0.0.1" } : Nearby();
+    private string[] PlacesToAsk() => Loopback ? new[] { "127.0.0.1" } : PlacesNearby();
 
     /// <summary>Every address that shares its first three numbers with one of ours, on private networks only.</summary>
     public static string[] Nearby()
     {
         return IP.GetLocalAddresses().Where(HostCode.IsLocal).Select(a => a[..a.LastIndexOf('.')]).Distinct()
             .SelectMany(network => Enumerable.Range(1, 254).Select(i => $"{network}.{i}")).ToArray();
+    }
+
+    /// <summary>
+    /// All of these, and then everyone at once in a network of each possible
+    /// size, which reaches larger networks and two computers on one cable
+    /// without a router.
+    /// </summary>
+    public static string[] PlacesNearby()
+    {
+        var everyone = new List<string>();
+
+        if (OS.HasFeature("ios"))
+        {
+            return Nearby();
+        }
+
+        foreach (var address in IP.GetLocalAddresses())
+        {
+            // Computers without a router make up an address that starts like this.
+            var noRouter = address.StartsWith("169.254.") && System.Net.IPAddress.TryParse(address, out _);
+
+            if (!noRouter && !HostCode.IsLocal(address))
+            {
+                continue;
+            }
+
+            var number = address.Split('.').Aggregate(0u, (all, part) => (all << 8) | uint.Parse(part));
+
+            for (var bits = noRouter ? 16 : 8; bits <= (address.StartsWith("10.") ? 24 : address.StartsWith("172.") ? 20 : 16); bits++)
+            {
+                var all = number | ((1u << bits) - 1);
+                everyone.Add($"{all >> 24}.{(all >> 16) & 255}.{(all >> 8) & 255}.{all & 255}");
+            }
+        }
+
+        if (everyone.Count > 0)
+        {
+            everyone.Add("255.255.255.255");
+        }
+
+        return Nearby().Concat(everyone.Distinct()).ToArray();
     }
 
     public override void _Process(double delta)

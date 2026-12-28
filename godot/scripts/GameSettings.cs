@@ -475,9 +475,8 @@ public sealed class GameSettings
 
     public string OnlineName { get; set; } = "";
 
-    /// <summary>The host's code, or an IP address.</summary>
+    /// <summary>The code that was typed last.</summary>
     public string OnlineAddress { get; set; } = "";
-    public int OnlinePort { get; set; } = 25565; // as in Super Mario World Definitive Edition
 
     // --- Applying ------------------------------------------------------------
 
@@ -700,7 +699,6 @@ public sealed class GameSettings
         config.SetValue("touch", "moved", moved);
         config.SetValue("online", "name", OnlineName);
         config.SetValue("online", "address", OnlineAddress);
-        config.SetValue("online", "port", OnlinePort);
 
         foreach (var (action, _) in Actions)
         {
@@ -782,7 +780,6 @@ public sealed class GameSettings
 
         OnlineName = Online.Clean(config.GetValue("online", "name", OnlineName).AsString(), Online.NameLength);
         OnlineAddress = config.GetValue("online", "address", "").AsString();
-        OnlinePort = Math.Clamp(config.GetValue("online", "port", OnlinePort).AsInt32(), 1024, 65535);
 
         foreach (var (action, _) in Actions)
         {

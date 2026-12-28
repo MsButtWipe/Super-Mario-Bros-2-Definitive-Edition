@@ -105,7 +105,7 @@ public partial class MenuOverlay
     private List<MenuItem> DeviceItems() => new()
     {
         Transfer.Linked ? Item("UNLINK GOOGLE DRIVE", () => GoTo(Page.Unlink)) : Item("LINK GOOGLE DRIVE", Link),
-        Item("SEND OVER WI-FI", Send),
+        Item("SEND OVER WI-FI/LAN", Send),
         Item("BACK", Back),
     };
 
@@ -210,7 +210,7 @@ public partial class MenuOverlay
             Page.Mods => ("MODS", ModNote()),
             Page.Linking => ("LINK GOOGLE DRIVE", "CONTINUE IN YOUR BROWSER,\nTHEN COME BACK HERE."),
             Page.Unlink => ("UNLINK GOOGLE DRIVE", "THE GAMES WILL NO LONGER\nHAVE ACCESS TO YOUR DRIVE.\nTHE COPY THAT IS ALREADY\nTHERE STAYS YOURS, AND YOU\nCAN DELETE IT IN GOOGLE\nDRIVE."),
-            Page.Send => ("SEND OVER WI-FI", "WAITING FOR YOUR OTHER\nDEVICE. OPEN THE GAME\nTHERE, CHOOSE OTHER\nDEVICES, LOG IN TO THE\nSAME ACCOUNT, THEN CHOOSE\nSAME WI-FI."),
+            Page.Send => ("SEND OVER WI-FI/LAN", "WAITING FOR YOUR OTHER\nDEVICE. OPEN THE GAME\nTHERE, CHOOSE OTHER\nDEVICES, LOG IN TO THE\nSAME ACCOUNT, THEN CHOOSE\nWI-FI/LAN."),
             _ => ("OTHER DEVICES", Transfer.InDrive && Transfer.Linked
                 ? "YOUR COPY OF THE GAME IS\nIN YOUR GOOGLE DRIVE.\nLOGGING IN ON A NEW\nDEVICE IS ENOUGH."
                 : Transfer.Linked ? "GOOGLE DRIVE IS LINKED.\nYOUR COPY OF THE GAME\nWILL BE SAVED THERE."
