@@ -335,6 +335,10 @@ public sealed class Moveset
             Jump(mover);
             mover.StartSpin = twirl && !jump;
         }
+        else if ((jump || twirl) && Can("wall_jump") && AtWall(mover, way, speed))
+        {
+            KickOff(mover, way, twirl && !jump);
+        }
         else if (jump)
         {
             mover.Buffer = Can("jump_buffer") ? BufferTime : 0;
@@ -349,8 +353,7 @@ public sealed class Moveset
         {
             StartPound(mover);
         }
-        else if (Can("wall_jump") && ram.Read(Holding) == 0 && way != 0 && speed > 0 && mover.Kick == 0 && ram.Read(Ducking) == 0
-            && !mover.Spin && mover.Twirl <= 0 && WallBeside == way)
+        else if (Can("wall_slide") && AtWall(mover, way, speed))
         {
             Stop(mover);
             mover.Kind = Kind.Slide;
@@ -391,24 +394,35 @@ public sealed class Moveset
         mover.Kick = mover.Hang = mover.Landed = 0;
     }
 
-    // --- Wall jump -----------------------------------------------------------
+    // --- Wall slide and wall jump --------------------------------------------
+
+    /// <summary>Whether a falling player holds on to a wall.</summary>
+    private bool AtWall(Mover mover, int way, int speed) => way != 0 && WallBeside == way && speed > 0
+        && _game.Ram.Read(Holding) == 0 && _game.Ram.Read(Ducking) == 0 && mover.Kick == 0 && !mover.Spin && mover.Twirl <= 0;
+
+    /// <summary>Jumps off the wall on a side.</summary>
+    private void KickOff(Mover mover, int side, bool spin)
+    {
+        // As high as a jump on the spot, whatever the speed is afterwards.
+        _game.Ram.Write(XVelocity, 0);
+        _game.Ram.Write(CrouchJump, 0);
+        Stop(mover);
+        Jump(mover);
+        mover.Side = side;
+        mover.StartSpin = spin;
+        mover.Kick = KickTime;
+        mover.Kicked = !spin;
+        mover.CanDive = true;
+        _game.Ram.Write(Direction, (byte)(side < 0 ? 1 : 0));
+    }
 
     private void SlideDown(Mover mover, int way, bool jump, bool twirl, bool dive, bool down, bool pound, bool grounded)
     {
         var ram = _game.Ram;
 
-        if (jump || twirl)
+        if ((jump || twirl) && Can("wall_jump"))
         {
-            // As high as a jump on the spot, whatever the speed is afterwards.
-            ram.Write(XVelocity, 0);
-            ram.Write(CrouchJump, 0);
-            Stop(mover);
-            Jump(mover);
-            mover.StartSpin = twirl && !jump;
-            mover.Kick = KickTime;
-            mover.Kicked = !mover.StartSpin;
-            mover.CanDive = true;
-            ram.Write(Direction, (byte)(mover.Side < 0 ? 1 : 0));
+            KickOff(mover, mover.Side, twirl && !jump);
             return;
         }
 

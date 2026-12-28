@@ -54,6 +54,9 @@ public partial class Touch : CanvasLayer
     public static readonly bool Phone = OS.HasFeature("mobile");
     public static readonly bool Wanted = Phone || (WebPage.Is && DisplayServer.IsTouchscreenAvailable()) || Array.IndexOf(OS.GetCmdlineUserArgs(), "--touch") >= 0;
 
+    /// <summary>A phone or tablet, also in its browser: the game always fills these screens as far as its shape allows.</summary>
+    public static readonly bool SmallScreen = Phone || OS.HasFeature("web_android") || OS.HasFeature("web_ios") || Array.IndexOf(OS.GetCmdlineUserArgs(), "--phone-screen") >= 0;
+
     /// <summary>iPhones and iPads have no back button or gesture.</summary>
     public static readonly bool SystemBack = OS.GetName() != "iOS";
 
@@ -62,6 +65,15 @@ public partial class Touch : CanvasLayer
 
     /// <summary>Whether the character runs without holding B, and which player uses the screen (-1 is nobody).</summary>
     public static bool Runs { get; private set; }
+
+    /// <summary>Whether that player chose to walk with the button, which counts more than Auto Run.</summary>
+    public static bool Walks { get; private set; }
+
+    /// <summary>Auto Run is on, and counts here. The button for running then starts out as pressed.</summary>
+    public bool AutoRuns { get; set; }
+
+    private bool Switches => Option("run_button") == 1 || Option("run") == RunSwitch;
+    private bool Running => (Switches && _runs) != (Option("run") == RunAlways || AutoRuns);
     public static int Player { get; set; }
 
     // Which button each finger is on
@@ -220,7 +232,8 @@ public partial class Touch : CanvasLayer
         _pad.Modulate = new Color(1, 1, 1, Mathf.MoveToward(_pad.Modulate.A, faded ? 0 : 1, (float)delta * (faded ? 2 : 10)));
 
         // Only the running, so nothing gets thrown by itself
-        Runs = shown && scene.InLevel && (Option("run_button") == 1 ? _runs != (Option("run") == RunAlways) : Option("run") == RunAlways || (Option("run") == RunSwitch && _runs));
+        Runs = shown && scene.InLevel && Running;
+        Walks = shown && scene.InLevel && Switches && !Running;
         _pad.QueueRedraw();
     }
 
@@ -678,7 +691,7 @@ public partial class Touch : CanvasLayer
                 continue;
             }
 
-            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && Option("run_button") == 0 && _runs) || (control == RunWalk && (Editing || _runs != (Option("run") == RunAlways))));
+            var on = control != Pad && (held || (control == Run && Option("run") == RunSwitch && Option("run_button") == 0 && Running) || (control == RunWalk && (Editing || Running)));
             _pad.DrawCircle(at, radius, on ? heldFill : fill);
             _pad.DrawArc(at, radius, 0, MathF.Tau, 32, line, 1);
             var size = ScaleOf(control);

@@ -34,7 +34,7 @@ public sealed class Extras
 
     public ExtraMusic Music { get; }
 
-    public bool TouchRuns => _party.TouchRuns;
+    public bool RunsAlone => _party.RunsAlone(On("gameplay/auto_run"));
 
     public Extras(Nescafe.Console console, Smb2Code code, Party party, GameSettings settings, Progress progress, YoshiHunt hunt)
     {

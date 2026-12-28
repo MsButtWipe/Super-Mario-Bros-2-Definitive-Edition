@@ -66,7 +66,7 @@ public sealed class Physics
         game.Hook("RunLimit", () =>
         {
             if (Is(Styles.Advance) && ram.Read(Character) == Mario && Math.Abs(Speed()) > WalkLimit
-                && (ram.Read(Held) & ButtonRun) == 0 && !game.On("gameplay/auto_run") && !game.TouchRuns)
+                && (ram.Read(Held) & ButtonRun) == 0 && !game.RunsAlone)
             {
                 ram.Write(Velocity, (byte)(Math.Sign(Speed()) * WalkLimit));
             }

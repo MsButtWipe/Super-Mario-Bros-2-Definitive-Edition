@@ -91,7 +91,7 @@ public sealed class Comfort
         {
             _held = ram.Read(Held);
 
-            if (On("gameplay/auto_run") || party.TouchRuns)
+            if (party.RunsAlone(On("gameplay/auto_run")))
             {
                 ram.Write(Held, (byte)(_held | 0x40));
             }

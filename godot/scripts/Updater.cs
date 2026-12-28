@@ -22,7 +22,7 @@ public sealed class Updater
     public const string Repository = "MsButtWipe/Super-Mario-Bros-2-Definitive-Edition";
 
     /// <summary>This version. A release is newer when its tag has a higher number.</summary>
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
 
     /// <summary>How the name of the file to download ends.</summary>
     private string FileEnding => _system switch

@@ -13,7 +13,7 @@ namespace Smb2Godot;
 public sealed class GameSettings
 {
     private static string Path => Profiles.At("settings.cfg");
-    private const int Version = 5;
+    private const int Version = 6;
 
     public static readonly Vector2I[] Sizes = { new(256, 240), new(426, 240), new(256, 240) };
     public static readonly int[] FrameLimits = { 0, 60, 120, 144, 240 };
@@ -147,6 +147,7 @@ public sealed class GameSettings
         ("gameplay", "physics", 0, 2),
         ("moveset", "air_twirl", 0, 1),
         ("moveset", "ground_pound", 0, 1),
+        ("moveset", "wall_slide", 0, 1),
         ("moveset", "wall_jump", 0, 1),
         ("moveset", "dive", 0, 1),
         ("moveset", "jump_buffer", 0, 1),
@@ -220,7 +221,7 @@ public sealed class GameSettings
             _values[d.Section + "/" + d.Key] = d.Default;
         }
 
-        if (Touch.Phone)
+        if (Touch.SmallScreen)
         {
             _values["video/size"] = 2; // the whole screen
             _values["video/scaling"] = 1;
@@ -554,7 +555,9 @@ public sealed class GameSettings
 
         _window.ContentScaleSize = _everyone ? _tall ? Above : Beside : Sizes[size];
         _window.ContentScaleAspect = size == 2 ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
-        _window.ContentScaleStretch = this["video/scaling"] == 0
+        
+        // Whole steps would leave a black border all around on a phone, whatever the settings from another device say.
+        _window.ContentScaleStretch = this["video/scaling"] == 0 && !Touch.SmallScreen
             ? Window.ContentScaleStretchEnum.Integer
             : Window.ContentScaleStretchEnum.Fractional;
         _window.ContentScaleMode = smooth ? Window.ContentScaleModeEnum.CanvasItems : Window.ContentScaleModeEnum.Viewport;
@@ -703,6 +706,11 @@ public sealed class GameSettings
             }
         }
 
+        if (!values.ContainsKey("moveset/wall_slide") && values.ContainsKey("moveset/wall_jump"))
+        {
+            _values["moveset/wall_slide"] = _values["moveset/wall_jump"]; // from a device where they are still one option
+        }
+
         if (values.TryGetValue("controller/deadzone", out var zone) && int.TryParse(zone, out var percent))
         {
             Deadzone = Math.Clamp(percent, 0, 100);
@@ -806,6 +814,11 @@ public sealed class GameSettings
         if (version < 5)
         {
             _values["video/size"] = WithoutSpecial(config.GetValue("video", "size", 2).AsInt32());
+        }
+
+        if (version < 6)
+        {
+            _values["moveset/wall_slide"] = _values["moveset/wall_jump"]; // they used to be one option
         }
 
         // Mouse play used to be a gameplay option.

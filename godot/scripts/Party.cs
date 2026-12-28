@@ -140,8 +140,8 @@ public sealed class Party
     /// <summary>Whether what happens is the story's. Races are games of their own.</summary>
     public bool KeepsStory => Mode is PlayMode.Alone or PlayMode.Coop;
 
-    /// <summary>Whether the player moving now runs without holding the button, from the Touch settings.</summary>
-    public bool TouchRuns => Touch.Runs && Touch.Player == (Active ? _current : 0);
+    /// <summary>Whether the player moving now runs without holding the button, from Auto Run or the Touch settings.</summary>
+    public bool RunsAlone(bool autoRun) => Touch.Player == (Active ? _current : 0) ? Touch.Runs || (autoRun && !Touch.Walks) : autoRun;
 
     /// <summary>A player reached the end of a level first.</summary>
     public event Action<int> Won;

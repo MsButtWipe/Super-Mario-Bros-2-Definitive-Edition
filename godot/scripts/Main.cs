@@ -1204,6 +1204,7 @@ public partial class Main : Node2D
 
         _touch.HasPortals = HasPortals;
         _touch.HasMoves = _extras.Moveset.Allowed;
+        _touch.AutoRuns = _extras.On("gameplay/auto_run");
         _touch.Update(new Touch.Scene(!(Editing && !_menu.IsOpen) && !_story && (_menu.IsOpen || _screen != GameScreen.Title), _menu.IsOpen, !_menu.IsOpen && !_story && _screen == GameScreen.Level,
             _menu.CanGoBack, _menu.NeedsPad, _menu.ShowsTouch, _menu.CanChat, _screen == GameScreen.CharacterSelect && _mode == PlayMode.Alone), delta);
         Touch.Player = _mode switch
