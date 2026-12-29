@@ -229,7 +229,7 @@ All are off until they are turned on, under Gameplay, Moveset or Difficulty:
 
 * **Score** - points, and more for enemies beaten shortly after one another, up to
   an extra life.
-* **Ace Coins** - five in each level. All five are an extra life.
+* **Ace Coins** - five in each level, looking like those of Super Mario Advance 4. All five are an extra life.
 * **Layout** - the levels as in Super Mario Advance.
 * **Robirdo** - the boss of 3-3, in place of Mouser. Looks different with each
   visual style.

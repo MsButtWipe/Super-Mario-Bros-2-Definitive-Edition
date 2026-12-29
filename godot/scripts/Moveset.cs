@@ -66,7 +66,7 @@ public sealed class Moveset
         public int Twirl, Kick, Coyote, Buffer, Hang, Landed, Side, Buttons, LastY;
         public float Speed, FallOff;
 
-        public bool Turns => Spin || Twirl > 0 || (Kind == Kind.Pound && Hang > 0);
+        public bool Turns => Spin || Twirl > 0;
     }
 
     private readonly Extras _game;

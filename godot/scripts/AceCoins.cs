@@ -3,13 +3,17 @@ using System.Collections.Generic;
 
 namespace Smb2Godot;
 
-/// <summary>Five red coins in each level, as in Super Mario Advance. All five are worth an extra life.</summary>
+/// <summary>
+/// Five coins in each level, in the places of Super Mario Advance and with the
+/// looks of Super Mario Advance 4. All five are worth an extra life.
+/// </summary>
 public sealed class AceCoins
 {
     public const int PerLevel = 5;
 
     private const ushort SoundEffect2 = 0x0604;
     private const byte CoinSound = 0x04;
+    private const int Height = 25, TurnTime = 13; // frames for each picture of a turn
 
     // Places in the NES levels: area, page, row and column of each
     private static readonly string[] Classic =
@@ -77,13 +81,34 @@ public sealed class AceCoins
         }
     }
 
+    /// <summary>They are taller than a tile, so they stand on the ground, hang below a ceiling or are in the middle.</summary>
+    private int Top(int x, int y)
+    {
+        const int Rest = Height - 16;
+        return SolidAt(x, y + 16) ? y - Rest : SolidAt(x, y - 16) ? y : y - (Rest / 2);
+    }
+
+    private bool SolidAt(int x, int y)
+    {
+        if (_game.InJar)
+        {
+            return false;
+        }
+
+        var (column, row) = ((x + _game.CameraX) >> 4, (y + _game.CameraY) >> 4);
+        var (page, line) = _game.Horizontal ? (column >> 4, row) : (row / 15, row % 15);
+        return row >= 0 && column >= 0 && line < 15 && page < 10 && PortalGun.IsFloor(TallLevel.Tile(_game.Ram, page, line, column & 15));
+    }
+
     public void Tick()
     {
-        foreach (var (number, x, y) in new List<(int, int, int)>(Coins()))
+        foreach (var (number, x, place) in new List<(int, int, int)>(Coins()))
         {
+            var y = Top(x, place);
+
             foreach (var (playerX, playerY) in _game.Players())
             {
-                if (Math.Abs(playerX - x) < 13 && playerY + 30 > y && playerY + 6 < y + 16)
+                if (Math.Abs(playerX - x) < 13 && playerY + 30 > y && playerY + 6 < y + Height)
                 {
                     Take(number, x, y);
                     break;
@@ -107,12 +132,11 @@ public sealed class AceCoins
 
     public void Draw()
     {
-        // They bob a little, so they stand out from the level.
-        var bob = (_game.Frame / 16 % 4) switch { 1 => 1, 3 => -1, _ => 0 };
+        var turn = (_game.Frame / TurnTime % 4) switch { 0 => 0, 2 => 2, _ => 1 };
 
         foreach (var (_, x, y) in Coins())
         {
-            _game.Show(new Picture("coin", x + 1, y + bob));
+            _game.Show(new Picture($"ace_coin{turn}", x, Top(x, y)));
         }
     }
 }

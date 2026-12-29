@@ -6,7 +6,6 @@ namespace Smb2Godot;
 /// <summary>What the features from Super Mario Advance show over the game.</summary>
 public partial class MenuOverlay
 {
-    private const int CoinSpacing = 15;
 
     /// <summary>A choice between the versions of the game.</summary>
     private MenuItem StyleChoice(string label, string key, string help)
@@ -65,7 +64,7 @@ public partial class MenuOverlay
 
         if (extras.AceCoins.Active)
         {
-            DrawRow("coin", AceCoins.PerLevel, extras.AceCoins.Found, right, y);
+            DrawRow("hud_ace", AceCoins.PerLevel, extras.AceCoins.Found, right, y);
             y += 18;
         }
 
@@ -79,10 +78,12 @@ public partial class MenuOverlay
     /// <summary>Things to find: those still missing are faint.</summary>
     private void DrawRow(string name, int count, int found, float right, float y)
     {
+        var picture = PixelArt.Get(name, _settings.VisualStyle);
+
         for (var i = 0; i < count; i++)
         {
-            var at = new Vector2(right - ((count - i) * CoinSpacing), y);
-            DrawTexture(PixelArt.Get(name, _settings.VisualStyle), at, new Color(1, 1, 1, (found & (1 << i)) != 0 ? 1 : 0.3f));
+            var at = new Vector2(right - ((count - i) * (picture.GetWidth() + 1)), y);
+            DrawTexture(picture, at, new Color(1, 1, 1, (found & (1 << i)) != 0 ? 1 : 0.3f));
         }
     }
 }
