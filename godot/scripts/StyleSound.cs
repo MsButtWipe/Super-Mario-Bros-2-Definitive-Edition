@@ -89,6 +89,7 @@ public sealed class StyleSound
         [0x1EAD8] = new(0, 0x42, 211),     // a reel stops
     };
 
+    private readonly Dictionary<int, Cue> _places = new(); // where they are in this version of the game
     private readonly Styles _styles;
     private readonly GameSettings _settings;
     private readonly ConditionalWeakTable<Nescafe.Console, object> _known = new();
@@ -122,7 +123,7 @@ public sealed class StyleSound
     public float[] Side => _side;
 
     /// <summary>Listens to this game from now on.</summary>
-    public void Listen(Nescafe.Console console)
+    public void Listen(Nescafe.Console console, Smb2Code code)
     {
         if (console == _console)
         {
@@ -131,6 +132,15 @@ public sealed class StyleSound
 
         _console = console;
         Silence();
+        _places.Clear();
+
+        foreach (var (place, cue) in Places)
+        {
+            if (code.Has($"Sound{place:X}"))
+            {
+                _places[code.Offset($"Sound{place:X}")] = cue;
+            }
+        }
 
         if (!_known.TryGetValue(console, out _))
         {
@@ -178,7 +188,7 @@ public sealed class StyleSound
             return;
         }
 
-        if (!Places.TryGetValue(place, out var cue))
+        if (!_places.TryGetValue(place, out var cue))
         {
             for (var bit = 0; bit < 8 && cue == null; bit++)
             {

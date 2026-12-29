@@ -192,3 +192,22 @@ SubspaceTile=DoSubspaceTileRemap
 
 # The 35 player battle: getting an enemy in slot X ready, whose type is in A
 ?InitEnemy=InitializeEnemy
+
+# Where the game asks for a sound that means something else there (@ is a place in the ROM)
+?Sound24FE=@24FE
+?Sound4DFF=@4DFF
+?Sound511A=@511A
+?Sound5192=@5192
+?Sound53A5=@53A5
+?Sound5999=@5999
+?Sound599E=@599E
+?Sound68AC=@68AC
+?Sound69E6=@69E6
+?Sound7097=@7097
+?Sound722D=@722D
+?Sound7A2E=@7A2E
+?Sound1E2FB=@1E2FB
+?Sound1E308=@1E308
+?Sound1E3B0=@1E3B0
+?Sound1E881=@1E881
+?Sound1EAD8=@1EAD8

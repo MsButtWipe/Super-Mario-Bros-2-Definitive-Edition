@@ -643,7 +643,7 @@ public partial class Main : Node2D
     {
         _console = game.Console;
         _sound ??= new StyleSound(_styles, _settings) { Report = _dev.ReportSounds ? text => GD.Print(text) : null };
-        _sound.Listen(_console);
+        _sound.Listen(_console, game.Extras.Code);
         _renderer = game.Renderer;
         _wide = game.Wide;
         _party = game.Party;

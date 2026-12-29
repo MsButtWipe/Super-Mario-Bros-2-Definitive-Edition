@@ -49,6 +49,9 @@ def bank_of(bank, address, code):
 
 
 def locate(spec):
+    if spec.startswith("@"):
+        offset = int(spec[1:], 16)
+        return offset // 0x4000, (0xC000 if offset >= 0x1C000 else 0x8000) | (offset & 0x3FFF)
     label, _, text = (p.strip() for p in spec.partition(">"))
     if not text:
         line = label_line[label]
@@ -72,17 +75,25 @@ def locate(spec):
     raise SystemExit(f"not found: {spec}")
 
 
-def pattern(offset):
+TABLE_JUMP = labels["JumpToTableAfterJump"][1]
+
+
+def pattern(offset, tables):
     """Bytes from offset, None where a ROM address may differ."""
     out = []
     while True:
         op = prg[offset]
         size = SIZES[op] or 1
         code = list(prg[offset:offset + size])
+        # After this routine come the addresses it chooses from, which move too.
+        table = not tables and op == 0x20 and code[1] | code[2] << 8 == TABLE_JUMP
         if size == 3 and code[2] >= 0x80:
             code[1] = code[2] = None
-        out += code
+        out += code + [None] * (2 if table else 0)
         offset += size
+        if table:
+            yield list(out)
+            return
         yield list(out)
 
 
@@ -98,7 +109,7 @@ for name, spec in ROUTINES:
     name, spec = name.strip(), spec.strip()
     bank, address = locate(spec)
     offset = bank * 0x4000 + (address & 0x3FFF)
-    for p in pattern(offset):
+    for p in (p for tables in (False, True) for p in pattern(offset, tables)):
         if len(p) >= 12 and count(p) == 1:
             break
         if len(p) > 240:
