@@ -31,10 +31,10 @@ def screen(name=None):
     return width, height, lambda x, y: tuple(raw[16 + 4 * (int(y) * width + int(x)):][:3])
 
 
-def red_corner():
-    """The background of the ROM screen and of the title is red."""
+def red_curtain():
+    """The curtain at the top of the ROM screen is red."""
     w, h, at = screen()
-    r, g, b = at(w * 0.3, h * 0.9) if w > h else (0, 0, 0)
+    r, g, b = at(w / 2 - h * 0.25, h * 0.1) if w > h else (0, 0, 0)
     return r > 150 and g < 60 and b < 60
 
 
@@ -91,7 +91,7 @@ def loaded():
 def rom_screen():
     """The picture while loading has the same red, so the game also has to run already."""
     pid = running()
-    return bool(pid) and "OnGodotMainLoopStarted" in adb("logcat", "-d", f"--pid={pid}") and red_corner()
+    return bool(pid) and "OnGodotMainLoopStarted" in adb("logcat", "-d", f"--pid={pid}") and red_curtain()
 
 
 def start():
