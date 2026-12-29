@@ -7,6 +7,9 @@ on:
       linux: { type: boolean, default: true, description: Linux and Android }
       mac: { type: boolean, default: false, description: "macOS (uses ten times as many minutes)" }
       ios: { type: boolean, default: false, description: "iOS (uses ten times as many minutes)" }
+      mac_kind:
+        description: Another kind of Mac, such as macos-15-intel, when these are busy
+        default: macos-latest
 
 permissions:
   contents: read
@@ -59,7 +62,7 @@ jobs:
 
   apple:
     if: inputs.mac || inputs.ios
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac_kind }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
