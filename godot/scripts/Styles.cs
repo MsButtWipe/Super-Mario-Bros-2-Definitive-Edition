@@ -32,6 +32,13 @@ public sealed class Styles
         return _packs[style]?.Rom;
     }
 
+    /// <summary>The pictures of a style, or null.</summary>
+    public StylePack Pack(int style)
+    {
+        Load(style);
+        return _packs[style];
+    }
+
     /// <summary>What draws levels in this style, or null for the NES art.</summary>
     public StyleRenderer Renderer(Nescafe.Console console, int style)
     {

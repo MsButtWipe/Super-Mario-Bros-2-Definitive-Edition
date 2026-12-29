@@ -1132,13 +1132,13 @@ public partial class Main : Node2D
 
     private void ShowRomPrompt()
     {
-        var prompt = new RomPrompt { Settings = _settings, Accounts = _accounts, Transfer = _transfer, Nearby = _nearby };
+        var prompt = new RomPrompt { Settings = _settings, Accounts = _accounts, Transfer = _transfer, Nearby = _nearby, Looks = _styles, Heard = _dev.Record };
         prompt.Got += Use;
         prompt.Again += () =>
         {
             if (FindRom() == null)
             {
-                prompt.ShowProblem("No Super Mario Bros. 2 (USA) ROM was found there.");
+                prompt.ShowProblem("NO SUPER MARIO BROS. 2 (USA) ROM WAS FOUND THERE.");
                 return;
             }
 
@@ -1155,7 +1155,7 @@ public partial class Main : Node2D
         {
             if (!IsPlayable(data))
             {
-                prompt.ShowProblem("That file is not a Super Mario Bros. 2 (USA) ROM.");
+                prompt.ShowProblem("THAT FILE IS NOT A SUPER MARIO BROS. 2 (USA) ROM.");
                 return;
             }
 
@@ -1163,12 +1163,12 @@ public partial class Main : Node2D
             {
                 if (file == null || !file.StoreBuffer(data))
                 {
-                    prompt.ShowProblem("The ROM could not be saved.");
+                    prompt.ShowProblem("THE ROM COULD NOT BE SAVED.");
                     return;
                 }
             }
 
-            GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene);
+            prompt.Thank(() => GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene));
         }
     }
 

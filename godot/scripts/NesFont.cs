@@ -73,6 +73,51 @@ public sealed class NesFont
         ('`', new byte[] { 0x30, 0x18, 0x0C, 0x00, 0x00, 0x00, 0x00 }),
     };
 
+    // Letters for when there is no ROM yet to take them from, one byte per row
+    private static readonly (char Character, byte[] Rows)[] OwnGlyphs =
+    {
+        ('0', new byte[] { 0x38, 0x4C, 0xC6, 0xC6, 0xC6, 0x64, 0x38 }),
+        ('1', new byte[] { 0x18, 0x38, 0x18, 0x18, 0x18, 0x18, 0x7E }),
+        ('2', new byte[] { 0x7C, 0xC6, 0x0E, 0x3C, 0x78, 0xE0, 0xFE }),
+        ('3', new byte[] { 0x7E, 0x0C, 0x18, 0x3C, 0x06, 0xC6, 0x7C }),
+        ('4', new byte[] { 0x1C, 0x3C, 0x6C, 0xCC, 0xFE, 0x0C, 0x0C }),
+        ('5', new byte[] { 0xFC, 0xC0, 0xFC, 0x06, 0x06, 0xC6, 0x7C }),
+        ('6', new byte[] { 0x3C, 0x60, 0xC0, 0xFC, 0xC6, 0xC6, 0x7C }),
+        ('7', new byte[] { 0xFE, 0xC6, 0x0C, 0x18, 0x30, 0x30, 0x30 }),
+        ('8', new byte[] { 0x7C, 0xC6, 0xC6, 0x7C, 0xC6, 0xC6, 0x7C }),
+        ('9', new byte[] { 0x7C, 0xC6, 0xC6, 0x7E, 0x06, 0x0C, 0x78 }),
+        ('A', new byte[] { 0x38, 0x6C, 0xC6, 0xC6, 0xFE, 0xC6, 0xC6 }),
+        ('B', new byte[] { 0xFC, 0xC6, 0xC6, 0xFC, 0xC6, 0xC6, 0xFC }),
+        ('C', new byte[] { 0x3C, 0x66, 0xC0, 0xC0, 0xC0, 0x66, 0x3C }),
+        ('D', new byte[] { 0xF8, 0xCC, 0xC6, 0xC6, 0xC6, 0xCC, 0xF8 }),
+        ('E', new byte[] { 0xFE, 0xC0, 0xC0, 0xFC, 0xC0, 0xC0, 0xFE }),
+        ('F', new byte[] { 0xFE, 0xC0, 0xC0, 0xFC, 0xC0, 0xC0, 0xC0 }),
+        ('G', new byte[] { 0x3E, 0x60, 0xC0, 0xCE, 0xC6, 0x66, 0x3E }),
+        ('H', new byte[] { 0xC6, 0xC6, 0xC6, 0xFE, 0xC6, 0xC6, 0xC6 }),
+        ('I', new byte[] { 0x7E, 0x18, 0x18, 0x18, 0x18, 0x18, 0x7E }),
+        ('J', new byte[] { 0x1E, 0x06, 0x06, 0x06, 0xC6, 0xC6, 0x7C }),
+        ('K', new byte[] { 0xC6, 0xCC, 0xD8, 0xF0, 0xF8, 0xDC, 0xCE }),
+        ('L', new byte[] { 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x7E }),
+        ('M', new byte[] { 0xC6, 0xEE, 0xFE, 0xFE, 0xD6, 0xC6, 0xC6 }),
+        ('N', new byte[] { 0xC6, 0xE6, 0xF6, 0xFE, 0xDE, 0xCE, 0xC6 }),
+        ('O', new byte[] { 0x7C, 0xC6, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C }),
+        ('P', new byte[] { 0xFC, 0xC6, 0xC6, 0xC6, 0xFC, 0xC0, 0xC0 }),
+        ('Q', new byte[] { 0x7C, 0xC6, 0xC6, 0xC6, 0xDE, 0xCC, 0x7A }),
+        ('R', new byte[] { 0xFC, 0xC6, 0xC6, 0xCE, 0xF8, 0xDC, 0xCE }),
+        ('S', new byte[] { 0x78, 0xCC, 0xC0, 0x7C, 0x06, 0xC6, 0x7C }),
+        ('T', new byte[] { 0x7E, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18 }),
+        ('U', new byte[] { 0xC6, 0xC6, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C }),
+        ('V', new byte[] { 0xC6, 0xC6, 0xC6, 0xEE, 0x7C, 0x38, 0x10 }),
+        ('W', new byte[] { 0xC6, 0xC6, 0xD6, 0xFE, 0xFE, 0xEE, 0xC6 }),
+        ('X', new byte[] { 0xC6, 0xEE, 0x7C, 0x38, 0x7C, 0xEE, 0xC6 }),
+        ('Y', new byte[] { 0x66, 0x66, 0x66, 0x3C, 0x18, 0x18, 0x18 }),
+        ('Z', new byte[] { 0xFE, 0x0E, 0x1C, 0x38, 0x70, 0xE0, 0xFE }),
+        ('-', new byte[] { 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00 }),
+        ('?', new byte[] { 0x7C, 0xC6, 0x0C, 0x18, 0x18, 0x00, 0x18 }),
+        ('.', new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x60, 0x60 }),
+        (',', new byte[] { 0x00, 0x00, 0x00, 0x00, 0x30, 0x30, 0x60 }),
+    };
+
     private readonly ImageTexture _texture;
     private readonly Rect2[] _glyphs = new Rect2[128];
 
@@ -80,6 +125,7 @@ public sealed class NesFont
     private readonly ImageTexture _letters;
     private readonly Dictionary<char, Rect2> _places = new();
 
+    /// <param name="chr">The pictures of the ROM, or null for letters that don't need one.</param>
     public NesFont(byte[] chr)
     {
         var atlas = Image.CreateEmpty(16 * 8, 8 * 8, false, Image.Format.Rgba8);
@@ -169,7 +215,19 @@ public sealed class NesFont
 
         _glyphs[c] = new Rect2(cellX, cellY, 8, 8);
 
-        if (decode)
+        if (decode && chr == null)
+        {
+            var rows = Array.Find(OwnGlyphs, g => g.Character == c).Rows;
+
+            for (var i = 0; i < rows.Length * 8; i++)
+            {
+                if ((rows[i >> 3] & (0x80 >> (i & 7))) != 0)
+                {
+                    atlas.SetPixel(cellX + (i & 7), cellY + (i >> 3), Colors.White);
+                }
+            }
+        }
+        else if (decode)
         {
             var offset = (ChrBank * 1024) + ((tile - FirstTile) * 16);
 
@@ -199,6 +257,46 @@ public sealed class NesFont
         {
             column = 0;
             row++;
+        }
+    }
+
+    /// <summary>The same letters for buttons and text fields, 8 pixels high.</summary>
+    public FontFile ForControls()
+    {
+        const int size = 8, above = 7;
+        var (signs, letters) = (_texture.GetImage(), _letters.GetImage());
+        var all = Image.CreateEmpty(signs.GetWidth(), signs.GetHeight() + letters.GetHeight(), false, Image.Format.Rgba8);
+        all.BlitRect(signs, new Rect2I(Vector2I.Zero, signs.GetSize()), Vector2I.Zero);
+        all.BlitRect(letters, new Rect2I(Vector2I.Zero, letters.GetSize()), new Vector2I(0, signs.GetHeight()));
+
+        var font = new FontFile { FixedSize = size, Antialiasing = TextServer.FontAntialiasing.None, SubpixelPositioning = TextServer.SubpixelPositioning.Disabled, AllowSystemFallback = false };
+        var key = new Vector2I(size, 0);
+        font.SetTextureImage(0, key, 0, all);
+        font.SetCacheAscent(0, size, above);
+        font.SetCacheDescent(0, size, 1);
+
+        for (var c = 0; c < _glyphs.Length; c++)
+        {
+            if (_glyphs[c].Size.X > 0)
+            {
+                Add(c, _glyphs[c], above);
+            }
+        }
+
+        foreach (var (c, place) in _places)
+        {
+            Add(c, new Rect2(place.Position + new Vector2(0, signs.GetHeight()), place.Size), above + NesLetters.Above);
+        }
+
+        return font;
+
+        void Add(int glyph, Rect2 place, int up)
+        {
+            font.SetGlyphAdvance(0, size, glyph, new Vector2(8, 0));
+            font.SetGlyphOffset(0, key, glyph, new Vector2(0, -up));
+            font.SetGlyphSize(0, key, glyph, place.Size);
+            font.SetGlyphUVRect(0, key, glyph, place);
+            font.SetGlyphTextureIdx(0, key, glyph, 0);
         }
     }
 

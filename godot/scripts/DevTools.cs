@@ -99,6 +99,7 @@ public sealed class DevTools
                 case "--watch": _watch = true; break;
                 case "--peek": _peeks = args[++i].Split(',').Select(a => Convert.ToUInt16(a, 16)).ToArray(); break;
                 case "--map": AddMap(args[++i]); break;
+                case "--drop": var (dropAt, _, dropped) = Parse(args[++i]); _script.Add((dropAt, main => main.GetWindow().EmitSignal(Window.SignalName.FilesDropped, new[] { dropped }))); break;
                 case "--resize": AddResize(args[++i]); break;
             }
         }
