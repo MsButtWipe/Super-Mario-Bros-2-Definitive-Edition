@@ -187,6 +187,9 @@ public partial class MenuOverlay : Node2D
     /// <summary>Whether the intro of Super Mario Advance is behind the title menu, which then needs a panel.</summary>
     public bool HasIntro { get; set; }
 
+    /// <summary>Whether there is a whole title screen to show beside the big buttons.</summary>
+    public bool HasWholeTitle { get; set; }
+
     /// <summary>The logo of the title menu, or null for that of the NES game.</summary>
     public Texture2D SmallLogo { get; set; }
 
@@ -841,7 +844,7 @@ public partial class MenuOverlay : Node2D
             },
             "VISUALS" => new List<MenuItem>
             {
-                Choice("SUB-TITLE", "visuals/subtitle", "THE SIGN BELOW THE LOGO", OnOff),
+                Choice("SUB-TITLE", "visuals/subtitle", "DEFINITIVE EDITION BELOW THE LOGO", OnOff),
                 Choice("TEXT SHADOWS", "visuals/text_shadows", "", OnOff),
                 Choice("VISIBLE TIMERS", "visuals/visible_timers", "HOW LONG STARS LAST", OnOff),
                 StyleChoice("GAME STYLE", "visuals/style", "WHICH VERSION IT LOOKS LIKE"),
@@ -2050,7 +2053,7 @@ public partial class MenuOverlay : Node2D
                     DrawPanel(new Rect2(IntroPanel.Position + new Vector2(PageShift, 0), IntroPanel.Size));
                 }
             }
-            else if (!HasFrame)
+            else if (!HasFrame && !ShowsWholeTitle)
             {
                 DrawTexture(_backdrop, new Vector2(PageShift, 0));
             }
@@ -2065,7 +2068,11 @@ public partial class MenuOverlay : Node2D
         switch (_page)
         {
             case Page.Title:
-                if (SmallLogo is { } logo)
+                if (ShowsWholeTitle)
+                {
+                    // It is behind the menu.
+                }
+                else if (SmallLogo is { } logo)
                 {
                     DrawTexture(logo, new Vector2(128 - (logo.GetWidth() / 2), 41));
                 }
@@ -2075,7 +2082,7 @@ public partial class MenuOverlay : Node2D
                 }
 
                 DrawList();
-                DrawCentered(_quitting > 0 ? "QUITTING GAME..." : "", 152, TextColor);
+                DrawCentered(_quitting > 0 ? "QUITTING GAME..." : "", ShowsWholeTitle ? 6 : 152, TextColor);
                 break;
 
             case Page.Pause or Page.Character when HasBigButtons:

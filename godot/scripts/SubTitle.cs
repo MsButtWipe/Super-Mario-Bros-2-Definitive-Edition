@@ -6,14 +6,17 @@ using System.Linq;
 namespace Smb2Godot;
 
 /// <summary>
-/// The "Definitive" sign below the logo, a wooden plank as in Super Mario
-/// Bros. Definitive Edition, small enough for this title screen.
+/// "Definitive Edition" below the logo, in letters like those of the logo:
+/// white as on the NES, blue as in All-Stars, or colorful as in Advance.
 /// </summary>
 public static class SubTitle
 {
-    public const int Width = 112, Height = 20;
+    public const int Width = 172, Height = 20;
 
-    private const int Wood = 0, Letter = 1, Dark = 2, Edge = 3, Shine = 4;
+    private const string Text = "DEFINITIVE EDITION";
+    private const int LetterHeight = 10, LettersTop = 5, Gap = 2, WordGap = 8;
+
+    public enum Look { White, Blue, Colorful }
 
     private static readonly Dictionary<char, string[]> Letters = new()
     {
@@ -22,78 +25,117 @@ public static class SubTitle
         ['F'] = new[] { "XXXXXXXX", "XXXXXXXX", "XXX.....", "XXX.....", "XXXXXXX.", "XXXXXXX.", "XXX.....", "XXX.....", "XXX.....", "XXX....." },
         ['I'] = new[] { "XXXX", "XXXX", "XXXX", "XXXX", "XXXX", "XXXX", "XXXX", "XXXX", "XXXX", "XXXX" },
         ['N'] = new[] { "XXXXXXX.", "XXXXXXXX", "XXXXXXXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX" },
+        ['O'] = new[] { ".XXXXXX.", "XXXXXXXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXXXXXXX", ".XXXXXX." },
         ['T'] = new[] { "XXXXXXXX", "XXXXXXXX", "XXXXXXXX", "..XXXX..", "..XXXX..", "..XXXX..", "..XXXX..", "..XXXX..", "..XXXX..", "..XXXX.." },
         ['V'] = new[] { "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXX..XXX", "XXXXXXXX", ".XXXXXX.", "..XXXX.." },
     };
 
-    // The wood, the letters, their shadow, the edge, and the wood while it shines: for the NES by color number
-    private static readonly int[] NesInks = { 0x27, 0x17, 0x0F, 0x17, 0x37 };
-    private static readonly int[] Inks = { Rgb(255, 173, 74), Rgb(189, 99, 16), Rgb(33, 24, 24), Rgb(140, 66, 8), Rgb(255, 214, 132) };
+    private static readonly Dictionary<(Look, bool), int[]> Made = new();
 
-    private static readonly byte[] Plank = Make();
+    private static int Rgb(int rgb) => (rgb >> 16) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16) | (255 << 24);
 
-    private static int Rgb(int r, int g, int b) => r | (g << 8) | (b << 16) | (255 << 24);
+    // The letters of the logo of Advance: their color, where light falls on them, and where it doesn't. First by NES color number.
+    private static readonly (int Middle, int Light, int Dark)[] NesColors = { (0x2C, 0x3C, 0x1C), (0x16, 0x26, 0x06), (0x27, 0x37, 0x17), (0x35, 0x30, 0x25), (0x21, 0x31, 0x11) };
+    private static readonly (int Middle, int Light, int Dark)[] ManyColors = { (0x58B8A0, 0x98E0C8, 0x309080), (0xE85060, 0xF898A0, 0xB82840), (0xF8D820, 0xF8F088, 0xE0A000), (0xD8A0D8, 0xF0D0F0, 0xA868B0), (0x78B0F0, 0xB8D8F8, 0x4078C8) };
 
-    private static byte[] Make()
+    /// <summary>All of it: colors, NES colors by number, or -1 where nothing is.</summary>
+    private static int[] Make(Look look, bool nes)
     {
-        var plank = new byte[Width * Height];
+        // Which letter is where, or -1
+        var letters = new int[Width * Height];
+        Array.Fill(letters, -1);
+        var wide = Text.Sum(c => c == ' ' ? WordGap - Gap : Letters[c][0].Length + Gap) - Gap;
+        var (left, count) = ((Width - wide) / 2, 0);
 
-        for (var y = 0; y < Height; y++)
+        foreach (var c in Text)
         {
-            for (var x = 0; x < Width; x++)
+            if (c == ' ')
             {
-                var (across, down) = (Math.Min(x, Width - 1 - x), Math.Min(y, Height - 1 - y));
-                plank[(y * Width) + x] = (byte)(across == 0 || down == 0 ? y == Height - 1 || x == Width - 1 ? Dark : Edge : across == 2 && down == 2 ? Dark : Wood);
+                left += WordGap - Gap;
+                continue;
             }
+
+            var letter = Letters[c];
+
+            for (var i = 0; i < letter.Length * letter[0].Length; i++)
+            {
+                var (x, y) = (i % letter[0].Length, i / letter[0].Length);
+
+                if (letter[y][x] == 'X')
+                {
+                    letters[((y + LettersTop) * Width) + left + x] = count;
+                }
+            }
+
+            count++;
+            left += letter[0].Length + Gap;
         }
 
-        const string Text = "DEFINITIVE";
-        const int Space = 2;
-        var left = (Width - (Text.Sum(c => Letters[c][0].Length + Space) - Space)) / 2;
+        int At(int x, int y) => x < 0 || x >= Width || y < 0 || y >= Height ? -1 : letters[(y * Width) + x];
 
-        foreach (var letter in Text.Select(c => Letters[c]))
+        // Whether a letter is this near, with round corners
+        bool Near(int x, int y, int far)
         {
-            // The shadow first, to the right and below
-            foreach (var (shift, ink) in new[] { (1, Dark), (0, Letter) })
+            for (var down = -far; down <= far; down++)
             {
-                for (var y = 0; y < letter.Length; y++)
+                for (var across = -far; across <= far; across++)
                 {
-                    for (var x = 0; x < letter[y].Length; x++)
+                    if (Math.Abs(down) + Math.Abs(across) < far * 2 && At(x + across, y + down) >= 0)
                     {
-                        if (letter[y][x] == 'X')
-                        {
-                            plank[((y + 5 + shift) * Width) + left + x + shift] = (byte)ink;
-                        }
+                        return true;
                     }
                 }
             }
 
-            left += letter[0].Length + Space;
+            return false;
         }
 
-        return plank;
+        var all = new int[Width * Height];
+        var black = nes ? 0x0F : Rgb(0);
+        var white = nes ? 0x30 : Rgb(0xF8F8F8);
+
+        for (var i = 0; i < all.Length; i++)
+        {
+            var (x, y) = (i % Width, i / Width);
+            var letter = letters[i];
+            var low = y >= LettersTop + (LetterHeight * 2 / 3);
+
+            all[i] = look switch
+            {
+                Look.White => letter >= 0 ? white : At(x, y - 1) >= 0 ? black : -1,
+                Look.Blue => letter >= 0 ? Rgb(low ? 0x004ABD : 0x2173EF)
+                    : Near(x, y, 1) ? Rgb(low ? 0x8CCEFF : 0xB5EFFF)
+                    : Near(x - 1, y - 2, 1) ? Rgb(0x42634A) : -1,
+                _ => letter >= 0 ? Shaded((nes ? NesColors : ManyColors)[letter % NesColors.Length], At(x - 1, y) < 0 || At(x, y - 1) < 0, At(x, y + 1) < 0)
+                    : Near(x, y, 1) ? black : Near(x, y, 2) ? white : Near(x, y, 3) ? black : -1,
+            };
+        }
+
+        return all;
+
+        int Shaded((int Middle, int Light, int Dark) color, bool light, bool dark)
+        {
+            var shown = dark ? color.Dark : light ? color.Light : color.Middle;
+            return nes ? shown : Rgb(shown);
+        }
     }
 
     /// <summary>Draws it with its top in the middle at this place. For the NES style, the colors are those of the NES by number.</summary>
-    public static void Draw(int middle, int top, int width, int height, bool nes, Action<int, int> put)
+    public static void Draw(int middle, int top, int width, int height, Look look, bool nes, Action<int, int> put)
     {
-        // Light runs over it now and then.
-        var light = ((int)(Time.GetTicksMsec() / 8) % 480) - 20;
-        var inks = nes ? NesInks : Inks;
-        var left = middle - (Width / 2);
-
-        for (var i = 0; i < Plank.Length; i++)
+        if (!Made.TryGetValue((look, nes), out var all))
         {
-            var (x, y) = (i % Width, i / Width);
-            var (toX, toY) = (left + x, top + y);
+            Made[(look, nes)] = all = Make(look, nes);
+        }
 
-            if (toX < 0 || toX >= width || toY < 0 || toY >= height)
+        for (var i = 0; i < all.Length; i++)
+        {
+            var (x, y) = (middle - (Width / 2) + (i % Width), top + (i / Width));
+
+            if (all[i] != -1 && x >= 0 && x < width && y >= 0 && y < height)
             {
-                continue;
+                put((y * width) + x, all[i]);
             }
-
-            var shines = Plank[i] == Wood && Math.Abs(x + y - light) < 5;
-            put((toY * width) + toX, inks[shines ? Shine : Plank[i]]);
         }
     }
 }

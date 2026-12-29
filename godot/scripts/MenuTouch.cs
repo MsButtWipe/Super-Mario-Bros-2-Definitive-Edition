@@ -29,6 +29,9 @@ public partial class MenuOverlay
     /// <summary>Whether the entries of this page are buttons that are easy to tap.</summary>
     public bool HasBigButtons => IsOpen && (ShownPage is Page.Pause or Page.Character ? Touch.Wanted && _settings["touch/menu_side"] != 0 : ButtonsAt != 0);
 
+    /// <summary>Whether the title menu has its buttons beside it, so that the whole title screen can be seen.</summary>
+    public bool ShowsWholeTitle => IsOpen && AtTitle && ShownPage == Page.Title && HasWholeTitle && ButtonsAt != 0;
+
     private Vector2 Insets => _main.TouchControls.PictureInsets;
 
     private float ButtonsWidth

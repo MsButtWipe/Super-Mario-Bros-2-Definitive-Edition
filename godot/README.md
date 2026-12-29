@@ -158,7 +158,7 @@ while playing.
   On Android, Hide phone bars takes the place of mode.
 * **Audio** - volumes, menu sounds and music, audio when not focused, the version
   music and sound effects are from, voices.
-* **Visuals** - the "Definitive" sign below the logo, game style (Classic, All-Stars or Advance), a
+* **Visuals** - "Definitive Edition" below the logo in the style of the logo, game style (Classic, All-Stars or Advance), a
   blue Toad, Toadette in the place of the Princess, text shadows, colours, scanlines, sprite flicker, flashes, shaking,
   level timer, extra HUD, visible timers, shown buttons.
 * **Resource Packs** - see Mods.

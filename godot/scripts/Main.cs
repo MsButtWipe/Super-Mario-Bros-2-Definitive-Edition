@@ -1296,12 +1296,17 @@ public partial class Main : Node2D
         _renderer.Intro = ShowsIntro ? _intro : null;
         _renderer.IntroStyle = _settings["visuals/style"];
         _menu.HasIntro = ShowsIntro;
-        _renderer.Logos = _menu.IsOpen || _story ? null : _intro;
+        _menu.HasWholeTitle = _intro != null && _titleFrame != null;
+        var whole = _menu.ShowsWholeTitle;
+        _renderer.WholeTitle = whole ? _titleFrame : null;
+        _renderer.Logos = whole || !(_menu.IsOpen || _story) ? _intro : null;
 
         if (_intro != null)
         {
             _intro.Logo = _settings["visuals/logo"];
             _intro.SubTitled = _settings["visuals/subtitle"] == 1;
+            _intro.BesideMenu = whole;
+            _intro.Aside = whole && TitleStays ? (int)_menu.PageShift : 0;
             _menu.SmallLogo = _intro.SmallLogo(_settings["visuals/style"], _renderer.GetColor);
         }
 
@@ -1312,6 +1317,7 @@ public partial class Main : Node2D
         if (_renderer.Style != null)
         {
             _renderer.Style.Placed = _extras.Layout.Placed;
+            _renderer.Style.WholeTitle = whole;
             _renderer.Style.ForMenu = _menu.HasFrame && _menu.IsOpen && _menu.AtTitle;
         }
 
@@ -1330,6 +1336,9 @@ public partial class Main : Node2D
 
     /// <summary>Whether the intro of Super Mario Advance is in the place of the title screen.</summary>
     private bool ShowsIntro => _intro != null && _settings["visuals/title_screen"] == 1 && _screen == GameScreen.Title && !_story;
+
+    // The title screen of Advance has a landscape that fills the picture. Only its logo moves aside for the big buttons.
+    private bool TitleStays => _menu.HasIntro || (_menu.ShowsWholeTitle && _settings["visuals/style"] == Styles.Advance);
 
     private void RunIntro()
     {
@@ -1523,7 +1532,7 @@ public partial class Main : Node2D
         }
 
         UpdateScreenLook();
-        var shift = _menu.AtTitle && !_menu.HasIntro ? _menu.PageShift : 0;
+        var shift = _menu.AtTitle && !TitleStays ? _menu.PageShift : 0;
         DrawTextureRect(_renderer.Texture, new Rect2(_origin + new Vector2(shift, 0), Parts?.Size ?? _renderer.Texture.GetSize()), false);
 
         if (shift != 0)

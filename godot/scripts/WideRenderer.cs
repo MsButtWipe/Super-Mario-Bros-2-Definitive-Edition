@@ -288,13 +288,20 @@ public sealed partial class WideRenderer
     }
 
     // Until the title screen tells its story
-    private bool ShowsLogo(GameScreen screen) => screen == GameScreen.Title && Logos != null && Intro == null && _console.Ppu.FrameHasBackground && _console.CpuMemory.Read(StoryLine) == 0;
+    private bool ShowsLogo(GameScreen screen) => screen == GameScreen.Title && Logos != null && Intro == null
+        && (WholeTitle != null || (_console.Ppu.FrameHasBackground && _console.CpuMemory.Read(StoryLine) == 0));
 
     private void DrawLogo(GameScreen screen)
     {
         if (ShowsLogo(screen))
         {
-            Logos.DrawOnTitle(_pixels, _width, NesLeft, IntroStyle, _rgba, _console.CpuMemory.Read(StoryClears) != 0);
+            // Behind the menu the game may already tell its story.
+            for (var i = 0; WholeTitle != null && IntroStyle == Styles.Classic && i < WholeTitle.Length; i++)
+            {
+                Array.Copy(_rgba, (WholeTitle[i] & 0x3F) * 4, _pixels, ((i / 256 * _width) + NesLeft + (i % 256)) * 4, 4);
+            }
+
+            Logos.DrawOnTitle(_pixels, _width, NesLeft, IntroStyle, _rgba, WholeTitle == null && _console.CpuMemory.Read(StoryClears) != 0);
         }
     }
 
@@ -338,6 +345,9 @@ public sealed partial class WideRenderer
     public Intro Logos { get; set; }
 
     public int IntroStyle { get; set; }
+
+    /// <summary>The title screen in NES color numbers while the menu is beside it, or null.</summary>
+    public byte[] WholeTitle { get; set; }
 
     /// <summary>Draws levels with the art of a remake, or null for the NES art.</summary>
     public StyleRenderer Style

@@ -33,7 +33,7 @@ public sealed partial class StyleRenderer
 
         if (ForMenu)
         {
-            return _pack.Pictures[StylePack.StoryPicture];
+            return _pack.Pictures[WholeTitle ? StylePack.TitlePicture : StylePack.StoryPicture];
         }
 
         switch (_console.Ppu.FrameChr(0x1800))
@@ -103,6 +103,9 @@ public sealed partial class StyleRenderer
 
     /// <summary>Whether to show only the frame of the story, for the menu to be drawn in.</summary>
     public bool ForMenu { get; set; }
+
+    /// <summary>Whether the menu is beside the title screen, and not in it.</summary>
+    public bool WholeTitle { get; set; }
 
     public bool HasPictures => _pack.Pictures.Length > 0;
 

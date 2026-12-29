@@ -231,8 +231,14 @@ public sealed class Intro
     /// <summary>Which logo to show: that of Super Mario Bros. 2, or that of Super Mario Advance.</summary>
     public int Logo { get; set; }
 
-    /// <summary>Whether the "Definitive" sign is below the logo.</summary>
+    /// <summary>Whether "Definitive Edition" is below the logo.</summary>
     public bool SubTitled { get; set; }
+
+    /// <summary>Whether the title menu has room for the whole logo, because its buttons are beside it.</summary>
+    public bool BesideMenu { get; set; }
+
+    /// <summary>How far the logo moves aside for the buttons.</summary>
+    public int Aside { get; set; }
 
     /// <summary>While it is not shown. The clouds go on, for the title screen of Advance.</summary>
     public void Wait()
@@ -306,17 +312,17 @@ public sealed class Intro
             Put(art, art.Cloud[kind], at, y - top, false);
         }
 
-        if (!ForMenu && Frame >= LogoWaits)
+        if ((!ForMenu || BesideMenu) && Frame >= LogoWaits)
         {
             var logo = art.Logos[Logo];
             var logoTop = LogoTop(now, logo.Height) - (SubTitled ? 14 : 0);
 
             if (SubTitled)
             {
-                SubTitle.Draw(width / 2, logoTop + logo.Height + 3, width, Height, nes, (at, color) => _picture[at] = color);
+                SubTitle.Draw((width / 2) + Aside, logoTop + logo.Height + 3, width, Height, LogoLook(style), nes, (at, color) => _picture[at] = color);
             }
 
-            Put(art, logo, (width - logo.Width) / 2, logoTop, false);
+            Put(art, logo, ((width - logo.Width) / 2) + Aside, logoTop, false);
         }
 
         DrawLevel(art, left, top);
@@ -352,7 +358,7 @@ public sealed class Intro
 
         if (Frame < CopyrightLeaves || Frame >= CopyrightBack)
         {
-            Put(art, art.Copyright, (width - art.Copyright.Width) / 2, 226 - art.Copyright.Height, false);
+            Put(art, art.Copyright, ((width - art.Copyright.Width) / 2) + Aside, 226 - art.Copyright.Height, false);
         }
 
         var shade = Math.Max(0, Math.Max(Fade - Frame, Frame - (End - 1 - Fade)));
@@ -371,6 +377,9 @@ public sealed class Intro
             }
         }
     }
+
+    // Classic and All-Stars have their own logo of Super Mario Bros. 2.
+    private SubTitle.Look LogoLook(int style) => Logo == 1 || style == Styles.Advance ? SubTitle.Look.Colorful : style == Styles.Classic ? SubTitle.Look.White : SubTitle.Look.Blue;
 
     private const int LogoMiddle = 104, SignTop = 160, SignRoom = 7;
     private const int TwoTop = 138, TwoGap = 13; // the 2 of All-Stars has room above it
@@ -439,7 +448,7 @@ public sealed class Intro
 
         if (SubTitled)
         {
-            SubTitle.Draw(nesLeft + 128, SignTop, width, Height, style == Styles.Classic, (at, color) =>
+            SubTitle.Draw(nesLeft + 128, SignTop, width, Height, LogoLook(style), style == Styles.Classic, (at, color) =>
                 BitConverter.TryWriteBytes(pixels.AsSpan(at * 4, 4), style == Styles.Classic ? BitConverter.ToInt32(nesColors, color * 4) : color));
         }
 
