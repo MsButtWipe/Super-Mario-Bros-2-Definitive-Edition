@@ -9,7 +9,7 @@ namespace Smb2Godot;
 /// </summary>
 public sealed class ExtraMusic
 {
-    private const ushort CurrentWorld = 0x0635, IsHorizontal = 0xEC, InSubspaceOrJar = 0x0628;
+    private const ushort CurrentWorld = 0x0635, InSubspaceOrJar = 0x0628;
     private const ushort Queue1 = 0x0600, Queue2 = 0x0603, MusicPlaying = 0x0609, JinglePlaying = 0x0606;
     private const byte Outside = 0x01, Inside = 0x04;
 
@@ -57,7 +57,6 @@ public sealed class ExtraMusic
 
         return song switch
         {
-            Outside when ram.Read(IsHorizontal) == 0 && !jar => rate * Higher, // climbing
             Outside when world is 1 or 5 => rate * Lower, // deserts
             Outside when world == 3 => rate * Lighter, // ice
             Outside => rate,

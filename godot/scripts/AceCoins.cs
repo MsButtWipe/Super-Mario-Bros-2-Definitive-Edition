@@ -26,12 +26,39 @@ public sealed class AceCoins
         "1064 1478 1559 1617 2341", "1177 24a0 40ac 527a 7372",
     };
 
+    // In which order one comes to them, where that is another one. Their numbers stay, because saves have them.
+    private static readonly Dictionary<int, string> Route = new()
+    {
+        [0] = "12340", [5] = "01324", [8] = "01324", [11] = "03214", [14] = "01324", [18] = "12304", [19] = "01423",
+    };
+
     private readonly Extras _game;
 
     public AceCoins(Extras game) => _game = game;
 
     /// <summary>The coins found in this level, a bit for each.</summary>
     public int Found { get; private set; }
+
+    /// <summary>The same, but the first bit is for the coin one comes to first.</summary>
+    public int FoundOnTheWay
+    {
+        get
+        {
+            if (_game.Layout.Rom != null || !Route.TryGetValue(_game.Level, out var route))
+            {
+                return Found; // those of Advance are in order
+            }
+
+            var found = 0;
+
+            for (var i = 0; i < route.Length; i++)
+            {
+                found |= ((Found >> (route[i] - '0')) & 1) << i;
+            }
+
+            return found;
+        }
+    }
 
     public bool Active => _game.On("gameplay/ace_coins") && _game.Level < Classic.Length;
 

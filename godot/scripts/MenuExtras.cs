@@ -64,7 +64,7 @@ public partial class MenuOverlay
 
         if (extras.AceCoins.Active)
         {
-            DrawRow("hud_ace", AceCoins.PerLevel, extras.AceCoins.Found, right, y);
+            DrawRow("hud_ace", AceCoins.PerLevel, extras.AceCoins.FoundOnTheWay, right, y);
             y += 18;
         }
 
