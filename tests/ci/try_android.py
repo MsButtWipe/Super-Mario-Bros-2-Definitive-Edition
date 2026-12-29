@@ -130,9 +130,9 @@ if not shown:
     print("\n".join(l[:260] for l in log.splitlines() if GAME in l or re.search(r" [EF] (godot|mono|DEBUG|AndroidRuntime|libc)|FATAL|lowmemory", l))[-9000:])
     sys.exit(1)
 w, h, _ = screen()
-tap(w / 2, h * 0.455)
+tap(w / 2, h * 0.588)
 if not wait("picker", lambda: "documentsui" in words()):
-    tap(w / 2, h * 0.455)
+    tap(w / 2, h * 0.588)
 if not find("test.nes"):
     tap_text("Download")
 tap_text("test.nes")
