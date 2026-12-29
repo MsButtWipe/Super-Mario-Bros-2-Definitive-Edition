@@ -33,7 +33,7 @@ public sealed class Achievements
         new("slots", "LUCKY PULL", "WIN IN BONUS CHANCE"),
         new("score", "SIX FIGURES", "SCORE 100000 IN THE STORY"),
         new("together", "BETTER TOGETHER", "FINISH A LEVEL WITH OTHERS"),
-        new("coins", "SOLID GOLD", "GET ALL ACE COINS OF A LEVEL", 1, p => Math.Min(1, AceCoinLevels(p))),
+        new("coins", "RED GOLD", "GET ALL ACE COINS OF A LEVEL", 1, p => Math.Min(1, AceCoinLevels(p))),
         new("coins_all", "ACE COLLECTOR", "GET EVERY ACE COIN", Levels.Count, AceCoinLevels),
         new("eggs", "WHO LAID THESE?", "FIND BOTH EGGS IN A LEVEL", 1, p => Math.Min(1, EggLevels(p))),
         new("eggs_all", "EGG-CELLENT!", "FIND EVERY YOSHI EGG", Levels.Count, EggLevels),

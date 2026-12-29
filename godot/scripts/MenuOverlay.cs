@@ -873,7 +873,7 @@ public partial class MenuOverlay : Node2D
                 Choice("SKIP CUTSCENES", "gameplay/skip_cutscenes", "NOT THE CREDITS", OnOff),
                 Choice("PAUSE UNFOCUSED", "gameplay/pause_unfocused", "WHEN YOU SWITCH WINDOWS", OnOff),
                 Choice("SCORE", "gameplay/score", "POINTS AND COMBOS", OnOff),
-                Choice("ACE COINS", "gameplay/ace_coins", "FIVE BIG COINS IN EACH LEVEL", OnOff),
+                Choice("ACE COINS", "gameplay/ace_coins", "FIVE RED COINS IN EACH LEVEL", OnOff),
                 Choice("ROBIRDO", "gameplay/robirdo", "THE BOSS OF 3-3 IN ADVANCE", OnOff),
                 Choice("BIGGER BETS", "gameplay/multi_bet", "MORE COINS IN BONUS CHANCE", OnOff),
                 SplitChoice(),

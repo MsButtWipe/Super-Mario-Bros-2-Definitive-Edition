@@ -4,8 +4,7 @@ using System.Collections.Generic;
 namespace Smb2Godot;
 
 /// <summary>
-/// Five coins in each level, in the places of Super Mario Advance and with the
-/// looks of Super Mario Advance 4. All five are worth an extra life.
+/// Five red coins in each level, as in Super Mario Advance. All five are worth an extra life.
 /// </summary>
 public sealed class AceCoins
 {
@@ -13,7 +12,7 @@ public sealed class AceCoins
 
     private const ushort SoundEffect2 = 0x0604;
     private const byte CoinSound = 0x04;
-    private const int Height = 25, TurnTime = 13; // frames for each picture of a turn
+    private const int Height = 24;
 
     // Places in the NES levels: area, page, row and column of each
     private static readonly string[] Classic =
@@ -132,11 +131,9 @@ public sealed class AceCoins
 
     public void Draw()
     {
-        var turn = (_game.Frame / TurnTime % 4) switch { 0 => 0, 2 => 2, _ => 1 };
-
         foreach (var (_, x, y) in Coins())
         {
-            _game.Show(new Picture($"ace_coin{turn}", x, Top(x, y)));
+            _game.Show(new Picture("ace_coin", x, Top(x, y)));
         }
     }
 }
