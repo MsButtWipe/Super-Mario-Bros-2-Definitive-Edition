@@ -373,6 +373,11 @@ public sealed class StyleSound
     {
         Choose();
 
+        if (_console.Apu.StandsStill)
+        {
+            return; // nobody hears this frame
+        }
+
         var ram = _console.CpuMemory;
         var jingle = ram.Read(JinglePlaying);
 
@@ -392,6 +397,7 @@ public sealed class StyleSound
         }
 
         _paused = paused;
+
         ListenForSkid(ram, inLevel);
 
         var crouched = ram.Read(CrouchTime) == FullCrouch;

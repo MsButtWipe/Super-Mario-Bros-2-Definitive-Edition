@@ -89,7 +89,7 @@ public partial class LevelLook : Node2D
         QueueRedraw();
 
         var modifiers = _main.Extras.Modifiers;
-        _over.Visible = _main.ShowsLevel && new[] { "flip", "colours", "effect", "dark" }.Any(key => modifiers.Get(key) != 0);
+        _over.Visible = (_main.ShowsLevel || (_over.Visible && _main.HoldsPicture)) && new[] { "flip", "colours", "effect", "dark" }.Any(key => modifiers.Get(key) != 0);
 
         if (!_over.Visible)
         {

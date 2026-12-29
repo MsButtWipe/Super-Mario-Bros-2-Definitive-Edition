@@ -103,6 +103,7 @@ public partial class Main : Node2D
     private byte[] _originalRom;
     private byte[] _rom;
     private double _accumulator;
+    private const ushort SoundQueues = 0x0600;
     private GameScreen _screen = GameScreen.Other;
     private byte[] _titleFrame; // the title screen, in the NES's color numbers
     private int _titleFrames;
@@ -179,7 +180,9 @@ public partial class Main : Node2D
         AddChild(_touch);
         _look.Initialize(this);
         AddChild(_look);
+        AddChild(_curtain);
         MoveChild(_look, 0); // under the menu and the numbers
+        MoveChild(_curtain, 1);
 
         _originalRom = FindRom();
         Profiles.MoveOldAccounts(_settings.SaveSlot);
@@ -597,6 +600,18 @@ public partial class Main : Node2D
         console.Ppu.Dress = Skins.Dress;
         OnlinePose.Learn(console);
         var code = new Smb2Code(console.Cartridge);
+
+        if (code.Has("SoundFrame"))
+        {
+            console.Cpu.SetHook(code.Offset("SoundFrame"), () =>
+            {
+                // What the game asks for has to be heard, because it takes that back soon.
+                if (console.Apu.StandsStill && !Enumerable.Range(SoundQueues, 6).Any(queue => console.CpuMemory.Read((ushort)queue) != 0))
+                {
+                    console.Cpu.Return();
+                }
+            });
+        }
         var wide = new WideLevel(console, code);
         var party = new Party(console, code, wide);
         var comfort = new Comfort(console, code, party, _settings);
@@ -1167,6 +1182,7 @@ public partial class Main : Node2D
 
     public override void _Process(double delta)
     {
+        var began = Time.GetTicksUsec();
         WebPage.KeepFiles(delta);
 
         if (_console == null)
@@ -1276,6 +1292,11 @@ public partial class Main : Node2D
             }
         }
 
+        if (ran && speed == 1)
+        {
+            KeepSoundGoing();
+        }
+
         WatchStory();
         _accounts.Tick(delta);
 
@@ -1327,10 +1348,17 @@ public partial class Main : Node2D
         }
 
         BlackFrames += Loading ? 1 : 0;
-        _renderer.Render(width, _screen);
+        MoveCurtain(delta, width);
+
+        if (!HoldsPicture)
+        {
+            _renderer.Render(width, _screen);
+        }
+
         _look.Show(_origin, new Vector2(width, 240));
         QueueRedraw();
         UpdateCursor(delta);
+        WorkTime = (Time.GetTicksUsec() - began) / 1000.0;
         _dev.Tick(this);
     }
 
@@ -1373,12 +1401,71 @@ public partial class Main : Node2D
             return;
         }
 
+        // Nobody hears these frames, so the music waits and then goes on where it was.
+        _console.Apu.StandsStill = true;
         var start = Time.GetTicksUsec();
+        var longest = 0ul;
 
-        for (var i = 0; i < 30 && Loading && (_dev.Turbo ? i < 6 : Time.GetTicksUsec() - start < LoadingTime); i++)
+        for (var i = 0; i < 30 && Loading; i++)
         {
+            var before = Time.GetTicksUsec();
+
+            if (_dev.Turbo ? i >= 6 : before - start + longest > LoadingTime)
+            {
+                break;
+            }
+
             RunFrame(0);
+            longest = Math.Max(longest, Time.GetTicksUsec() - before);
         }
+
+        _console.Apu.StandsStill = false;
+    }
+
+    // --- Between two screens -------------------------------------------------
+
+    private const float CurtainFalls = 0.05f, CurtainRises = 0.15f; // seconds
+    private readonly ColorRect _curtain = new() { Color = Colors.Black, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private float _dark;
+    private bool _loaded = true;
+    private int _leaves; // for how many frames the game has been in another area than the one that is shown
+    private (byte, byte) _shownPlace;
+    private const ushort CurrentLevel = 0x0531, CurrentArea = 0x0532;
+
+    /// <summary>Whether the last picture stays, because the game shows nothing while it draws the next one.</summary>
+    public bool HoldsPicture { get; private set; }
+
+    /// <summary>The old screen gets dark while the next one loads, which then appears from the dark.</summary>
+    private void MoveCurtain(double delta, int width)
+    {
+        var time = (float)(_dev.Turbo ? NesFrameTime : Math.Min(delta, 1 / 30.0));
+
+        // The game already is in the next area for a frame or two that still show the old one.
+        var place = (_console.CpuMemory.Read(CurrentLevel), _console.CpuMemory.Read(CurrentArea));
+        _leaves = !Loading && _loaded && _screen == GameScreen.Level && place != _shownPlace && _leaves < 4 ? _leaves + 1 : 0;
+        var waits = Loading || _leaves > 0;
+
+        if (!waits)
+        {
+            _shownPlace = place;
+        }
+
+        if (waits)
+        {
+            _dark = Math.Min(1, _dark + (time / CurtainFalls));
+        }
+        else
+        {
+            _dark = Math.Max(0, (_loaded ? _dark : 1) - (time / CurtainRises));
+        }
+
+        _loaded = !Loading;
+        HoldsPicture = waits && _renderer.Texture != null && _renderer.Texture.GetWidth() == width;
+        _curtain.Visible = _dark > 0;
+        _curtain.Color = new Color(0, 0, 0, _dark);
+        _curtain.Position = _origin;
+        _curtain.Size = new Vector2(width, 240);
+        _menu.SelfModulate = new Color(1, 1, 1, _menu.IsOpen ? 1 : 1 - _dark);
     }
 
     /// <summary>One frame of the game, with this many of them in the time of one. With 0 it makes no sound.</summary>
@@ -2058,7 +2145,7 @@ public partial class Main : Node2D
 
         _audioPlayer = new AudioStreamPlayer
         {
-            Stream = new AudioStreamGenerator { MixRate = Apu.SampleRate, BufferLength = 0.1f },
+            Stream = new AudioStreamGenerator { MixRate = Apu.SampleRate, BufferLength = 0.25f },
         };
 
         AddChild(_audioPlayer);
@@ -2113,22 +2200,9 @@ public partial class Main : Node2D
             return;
         }
 
-        const int cycles = 29781; // of the CPU in a frame
-
         for (_pausedTime = _dev.Turbo ? NesFrameTime : Math.Min(_pausedTime + delta, NesFrameTime * 4); _pausedTime >= NesFrameTime; _pausedTime -= NesFrameTime)
         {
-            _console.Cpu.FinishInterrupt();
-            _console.Cpu.CallAside(_extras.Code.Address("SoundFrame"));
-            SetChannelVolumes();
-
-            for (var i = 0; i < cycles; i += 4)
-            {
-                _console.Apu.Step(4);
-            }
-
-            var samples = _console.Apu.TakeSamples();
-            _sound.Tick(false);
-            _sound.Mix(samples, MusicVolume, _settings["audio/sfx"] / 10f, _extras.Music.Rate);
+            var samples = PlaySoundFrame(false);
 
             if (how == 1)
             {
@@ -2139,6 +2213,49 @@ public partial class Main : Node2D
         }
     }
 
+    /// <summary>Only the sound of a frame, while the game itself stands still.</summary>
+    private float[] PlaySoundFrame(bool inLevel)
+    {
+        const int cycles = 29781; // of the CPU in a frame
+        _console.Cpu.FinishInterrupt();
+        _console.Cpu.CallAside(_extras.Code.Address("SoundFrame"));
+        SetChannelVolumes();
+
+        for (var i = 0; i < cycles; i += 4)
+        {
+            _console.Apu.Step(4);
+        }
+
+        var samples = _console.Apu.TakeSamples();
+        _sound.Tick(inLevel);
+        _sound.Mix(samples, MusicVolume, _settings["audio/sfx"] / 10f, _extras.Music.Rate);
+        return samples;
+    }
+
+    /// <summary>
+    /// When the device was busy for a moment, less sound is waiting to be
+    /// played. The music then goes on a bit ahead of the game, so that it
+    /// never stops.
+    /// </summary>
+    private void KeepSoundGoing()
+    {
+        if (_playback == null || _dev.Turbo || !_extras.Code.Has("SoundFrame"))
+        {
+            return;
+        }
+
+        for (var i = 0; i < 4 && SoundWaiting < _cushion * 0.6; i++)
+        {
+            PushAudio(PlaySoundFrame(ShowsLevel), 1);
+            SoundAhead++;
+        }
+    }
+
+    // Seconds of sound that wait to be played. Phones and browsers stutter more easily than computers.
+    private const double MostCushion = 0.14;
+    private double _cushion = OS.HasFeature("mobile") || OS.HasFeature("web") ? 0.08 : 0.05;
+    private ulong _soundSettles = 5000; // milliseconds
+    private int _gapsBefore;
     private double _soundAt;
 
     private void PushAudio(float[] samples, double speed)
@@ -2151,7 +2268,19 @@ public partial class Main : Node2D
         }
 
         var free = _playback.GetFramesAvailable();
-        const int target = Apu.SampleRate / 20; // 50 ms of sound waiting to be played
+
+        var gaps = _playback.GetSkips();
+
+        // Starting up always leaves some gaps. Later ones mean that it was not enough.
+        if (gaps > _gapsBefore && Time.GetTicksMsec() > _soundSettles)
+        {
+            _cushion = Math.Min(MostCushion, _cushion + 0.03);
+            _soundSettles = Time.GetTicksMsec() + 500;
+        }
+
+        _gapsBefore = gaps;
+
+        var target = (int)(Apu.SampleRate * _cushion);
 
         if (free >= _audioCapacity)
         {
@@ -2183,6 +2312,7 @@ public partial class Main : Node2D
             _playback.PushFrame(new Vector2(_lastSample + side, _lastSample - side));
         }
 
+        SoundLost += Math.Max(0, samples.Length - _soundAt);
         _soundAt = Math.Max(0, _soundAt - samples.Length);
 
         // Nudge the playback speed (inaudibly) so the cushion keeps its size.
@@ -2206,5 +2336,11 @@ public partial class Main : Node2D
     public float PictureLeft => _origin.X;
     public GameSettings Settings => _settings;
     public int BlackFrames { get; private set; }
+    public bool IsLoading => Loading;
+    public double SoundWaiting => _playback == null ? 0 : (_audioCapacity - _playback.GetFramesAvailable()) / (double)Apu.SampleRate;
+    public double WorkTime { get; private set; }
+    public double SoundLost { get; private set; }
+    public double Cushion => _cushion;
+    public int SoundAhead { get; private set; }
     public int AudioGaps => _playback?.GetSkips() ?? 0;
 }

@@ -106,10 +106,17 @@ namespace Nescafe
         }
 
         /// <summary>
+        /// Whether no time passes for the sound, for frames that nobody hears.
+        /// </summary>
+        public bool StandsStill { get; set; }
+
+        /// <summary>
         /// Advance the APU by a number of CPU cycles, generating samples.
         /// </summary>
         public void Step(int cpuCycles)
         {
+            if (StandsStill) return;
+
             // Channel outputs change at most every few cycles, so advancing one
             // CPU instruction at a time keeps the sound accurate and cheap.
             _pulse1Sum += _pulse1.Output() * cpuCycles;

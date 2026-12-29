@@ -82,6 +82,8 @@ public sealed class DevTools
                 case "--report-sounds": ReportSounds = true; break;
                 case "--turbo": Turbo = true; break;
                 case "--report-speed": _reportSpeed = true; break;
+                case "--stutter": _stutter = args[++i].Split(':').Select(int.Parse).ToArray(); break; // every so many frames : for this many ms : and each frame
+                case "--report-hitches": _reportHitches = true; break;
                 case "--frames": _lastFrame = int.Parse(args[++i]); break;
                 case "--shots": _shots.UnionWith(args[++i].Split(',').Select(int.Parse)); break;
                 case "--shot-dir": _shotFolder = args[++i]; break;
@@ -271,6 +273,10 @@ public sealed class DevTools
         _script.Add((from, main => main.GetWindow().Size = new Vector2I(parts[0], parts[1])));
     }
 
+    private int[] _stutter;
+    private bool _reportHitches, _wasLoading;
+    private ulong _hitchTime;
+
     public void Record(float[] samples)
     {
         if (_wavPath != null)
@@ -288,6 +294,27 @@ public sealed class DevTools
         }
 
         _work += Performance.GetMonitor(Performance.Monitor.TimeProcess);
+
+        if (_stutter != null)
+        {
+            // Like a slow phone
+            System.Threading.Thread.Sleep(_frame % _stutter[0] == 0 ? _stutter[1] : _stutter[2]);
+        }
+
+        if (_reportHitches)
+        {
+            // The time since the last frame, how much of it was the game's own work, and the sound that waits
+            var now = Time.GetTicksUsec();
+            var took = (now - _hitchTime) / 1000.0;
+            _hitchTime = now;
+
+            if (_frame > 0 && (took > 25 || main.IsLoading || _wasLoading || _frame % 100 == 0))
+            {
+                GD.Print($"Frame {_frame}: {took:F1} ms ({main.GetProcessDeltaTime() * 1000:F1} by the engine), {main.WorkTime:F1} ms of work, {main.SoundWaiting * 1000:F0} ms of sound waiting, {main.SoundLost / 44.1:F0} ms lost, {main.SoundAhead} ahead, {main.Cushion * 1000:F0} ms wanted, {main.AudioGaps - _startGaps} gaps{(main.IsLoading ? ", loading" : "")}");
+            }
+
+            _wasLoading = main.IsLoading;
+        }
 
         if (_reportSpeed && _frame % 120 == 0)
         {
