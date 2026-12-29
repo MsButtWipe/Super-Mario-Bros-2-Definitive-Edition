@@ -370,6 +370,7 @@ otherwise. `build.sh quick` optimizes less at the end.
 Browsers don't open the game from a file, so `Play in Browser.cmd` in that
 folder hands it to them from this computer. Any web server works too, without
 special headers. The player's ROM, saves and settings stay in the browser.
+`tools/web/publish.sh push` puts it on its public page, the branch `gh-pages`.
 `scripts/WebPage.cs` has what is different there: files come and go through the
 browser's own windows, there are no threads, no Wi-Fi play and no updater.
 
