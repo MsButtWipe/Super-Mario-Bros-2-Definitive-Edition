@@ -24,7 +24,7 @@ public partial class Touch : CanvasLayer
     /// What the fingers on the buttons of the added moves add to what is held. No NES controller has them.
     /// The last one says that Down comes from the D-pad here, which leaves the ground pound to its own button.
     /// </summary>
-    public const int TwirlBit = 0x100, DiveBit = 0x200, PoundBit = 0x400, OnlyDownBit = 0x800;
+    public const int SpinBit = 0x100, DiveBit = 0x200, PoundBit = 0x400, OnlyDownBit = 0x800;
 
     // Small pictures made of squares: arrows for running, one that turns for twirling, one that goes down for diving, one that hits the ground, and a portal
     private static readonly Dictionary<string, string[]> Pictures = new()
@@ -192,14 +192,14 @@ public partial class Touch : CanvasLayer
     private bool IsUsed(string control) => control switch
     {
         RunWalk => Option("run_button") == 1,
-        Twirl => HasMove("air_twirl"),
+        Twirl => HasMove("spin_jump") || HasMove("air_twirl", 2),
         Diving => HasMove("dive"),
         Pounding => Option("pound_button") == 1 && HasMove("ground_pound"),
         Blue or Orange or Aim => HasPortals || ((Editing || _scene.Preview) && Settings["modifiers/portal_gun"] == 1),
         _ => true,
     };
 
-    private bool HasMove(string move) => Settings["moveset/" + move] == 1 && (Editing || _scene.Preview || HasMoves);
+    private bool HasMove(string move, int choice = 1) => Settings["moveset/" + move] == choice && (Editing || _scene.Preview || HasMoves);
 
     private int Option(string key) => Settings["touch/" + key];
 
@@ -587,7 +587,7 @@ public partial class Touch : CanvasLayer
 
     private void Refresh()
     {
-        Held = _way | (_fingers.ContainsValue(Jump) ? 0x80 : 0) | (_fingers.ContainsValue(Run) ? 0x40 : 0) | (_fingers.ContainsValue(Twirl) ? TwirlBit : 0) | (_fingers.ContainsValue(Diving) ? DiveBit : 0);
+        Held = _way | (_fingers.ContainsValue(Jump) ? 0x80 : 0) | (_fingers.ContainsValue(Run) ? 0x40 : 0) | (_fingers.ContainsValue(Twirl) ? SpinBit : 0) | (_fingers.ContainsValue(Diving) ? DiveBit : 0);
 
         if (_scene.InLevel && !_scene.InMenu && IsUsed(Pounding))
         {

@@ -13,7 +13,7 @@ namespace Smb2Godot;
 public sealed class GameSettings
 {
     private static string Path => Profiles.At("settings.cfg");
-    private const int Version = 6;
+    private const int Version = 7;
 
     public static readonly Vector2I[] Sizes = { new(256, 240), new(426, 240), new(256, 240) };
     public static readonly int[] FrameLimits = { 0, 60, 120, 144, 240 };
@@ -145,7 +145,8 @@ public sealed class GameSettings
         ("gameplay", "vine_drop", 0, 1),
         ("gameplay", "shell_bounce", 0, 1),
         ("gameplay", "physics", 0, 2),
-        ("moveset", "air_twirl", 0, 1),
+        ("moveset", "spin_jump", 0, 1),
+        ("moveset", "air_twirl", 0, 2),
         ("moveset", "ground_pound", 0, 1),
         ("moveset", "wall_slide", 0, 1),
         ("moveset", "wall_jump", 0, 1),
@@ -155,12 +156,15 @@ public sealed class GameSettings
         ("difficulty", "more_hearts", 0, 1),
     }.Concat(Modifiers.Groups.SelectMany(g => g.Modifiers).Select(m => ("modifiers", m.Key, 0, m.Choices.Length - 1))).ToArray();
 
+    // It was the button of the Air Twirl, and still is in the settings files, so that everybody keeps their buttons.
+    private const string SpinAction = "air_twirl";
+
     /// <summary>Rebindable actions, in menu order, with their label.</summary>
     public static readonly (string Action, string Label)[] Actions =
     {
         ("jump", "JUMP"), ("run", "RUN"), ("action", "ACTION"),
         ("move_left", "LEFT"), ("move_right", "RIGHT"), ("move_up", "UP"), ("move_down", "DOWN"),
-        ("air_twirl", "AIR TWIRL"), ("dive", "DIVE"),
+        (SpinAction, "SPIN JUMP"), ("dive", "DIVE"),
         ("portal_blue", "BLUE PORTAL"), ("portal_orange", "ORANGE PORTAL"), ("portal_reset", "CLOSE PORTALS"),
         ("ui_accept", "ACCEPT"), ("ui_back", "BACK"), ("pause", "PAUSE"),
     };
@@ -313,11 +317,11 @@ public sealed class GameSettings
     private static readonly (string Action, int Bit)[] PlayActions =
     {
         ("jump", 0x80), ("run", 0x40), ("action", 0x40),
-        ("move_up", 8), ("move_down", 4), ("move_left", 2), ("move_right", 1), ("air_twirl", Touch.TwirlBit), ("dive", Touch.DiveBit),
+        ("move_up", 8), ("move_down", 4), ("move_left", 2), ("move_right", 1), (SpinAction, Touch.SpinBit), ("dive", Touch.DiveBit),
     };
 
     // Fixed keys for sharing the keyboard: jump, run, up, down, left, right, and the added moves
-    private static readonly int[] SetBits = { 0x80, 0x40, 8, 4, 2, 1, Touch.TwirlBit, Touch.DiveBit };
+    private static readonly int[] SetBits = { 0x80, 0x40, 8, 4, 2, 1, Touch.SpinBit, Touch.DiveBit };
     private static readonly Key[][] KeySets =
     {
         new[] { Key.G, Key.F, Key.W, Key.S, Key.A, Key.D, Key.H, Key.V },
@@ -347,7 +351,7 @@ public sealed class GameSettings
 
         foreach (var (action, bit) in PlayActions)
         {
-            if (bit >= Touch.TwirlBit && (device == Keyboard
+            if (bit >= Touch.SpinBit && (device == Keyboard
                 ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(KeyCode(n)))
                 : device.StartsWith(Pad) && _pad[action].Any(n => IsPadPressed(int.Parse(device[Pad.Length..]), n))))
             {
@@ -359,9 +363,9 @@ public sealed class GameSettings
     }
 
     /// <summary>The same for who plays alone, on any device.</summary>
-    public int ReadMoves() => (IsPressed("air_twirl") ? Moveset.TwirlButton : 0) | (IsPressed("dive") ? Moveset.DiveButton : 0) | MovesOf(Touch.Held);
+    public int ReadMoves() => (IsPressed(SpinAction) ? Moveset.SpinButton : 0) | (IsPressed("dive") ? Moveset.DiveButton : 0) | MovesOf(Touch.Held);
 
-    private static int MovesOf(int held) => ((held & Touch.TwirlBit) != 0 ? Moveset.TwirlButton : 0) | ((held & Touch.DiveBit) != 0 ? Moveset.DiveButton : 0)
+    private static int MovesOf(int held) => ((held & Touch.SpinBit) != 0 ? Moveset.SpinButton : 0) | ((held & Touch.DiveBit) != 0 ? Moveset.DiveButton : 0)
         | ((held & Touch.PoundBit) != 0 ? Moveset.PoundButton : 0) | ((held & Touch.OnlyDownBit) != 0 ? Moveset.OnlyDown : 0);
 
     private int ReadSet(string device, bool shared)
@@ -405,7 +409,7 @@ public sealed class GameSettings
             var down = device == Keyboard
                 ? _keys[action].Any(n => n != "" && Input.IsKeyPressed(KeyCode(n)))
                 : device.StartsWith(Pad) && _pad[action].Any(n => IsPadPressed(int.Parse(device[Pad.Length..]), n));
-            held |= down && bit < Touch.TwirlBit ? bit : 0;
+            held |= down && bit < Touch.SpinBit ? bit : 0;
         }
 
         return CleanDirections(device == Keyboard ? held | Touch.Held : held);
@@ -711,6 +715,11 @@ public sealed class GameSettings
             _values["moveset/wall_slide"] = _values["moveset/wall_jump"]; // from a device where they are still one option
         }
 
+        if (!values.ContainsKey("moveset/spin_jump") && values.ContainsKey("moveset/air_twirl"))
+        {
+            _values["moveset/spin_jump"] = _values["moveset/air_twirl"] = Math.Min(_values["moveset/air_twirl"], 1);
+        }
+
         if (values.TryGetValue("controller/deadzone", out var zone) && int.TryParse(zone, out var percent))
         {
             Deadzone = Math.Clamp(percent, 0, 100);
@@ -819,6 +828,11 @@ public sealed class GameSettings
         if (version < 6)
         {
             _values["moveset/wall_slide"] = _values["moveset/wall_jump"]; // they used to be one option
+        }
+
+        if (version < 7)
+        {
+            _values["moveset/spin_jump"] = _values["moveset/air_twirl"]; // so did these, and the twirl is on Jump then
         }
 
         // Mouse play used to be a gameplay option.

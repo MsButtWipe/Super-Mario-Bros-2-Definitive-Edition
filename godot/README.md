@@ -201,8 +201,11 @@ the Classic physics.
 
 All are off until they are turned on, under Moveset:
 
-* **Air Twirl** - its own button. A spinning jump, or a short rise in the air. Safe on
-  spikes.
+* **Spin Jump** - its own button. A bit lower than a jump. As in Super Mario World it is
+  safe on spikes, turns enemies into smoke, and hardly bounces off them unless a jump
+  button is held.
+* **Air Twirl** - Jump once more in the air, or the Spin Jump button, slows the fall for a
+  moment. With Jump Buffer, Jump right above the ground still counts for the next jump.
 * **Ground Pound** - Down in the air, or its own button on touch screens, where Down
   then only crouches (Touch, Pound button).
 * **Wall Jump** - slide down a wall and jump off it.

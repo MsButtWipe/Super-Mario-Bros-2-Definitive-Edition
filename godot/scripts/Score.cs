@@ -12,7 +12,7 @@ public sealed class Score
 {
     private const ushort State = 0x51, Type = 0x90, Health = 0x0465;
     private const ushort CherryCount = 0x062A, SlotMachineCoins = 0x062B, MostHearts = 0x04C3;
-    private const byte Alive = 1, Dead = 2;
+    private const byte Alive = 1, Dead = 2, Smoke = 5;
     private const byte Heart = 0, Birdo = 0x1C;
     private const int ComboTime = 90;
     private const int Most = 9_999_990;
@@ -140,7 +140,7 @@ public sealed class Score
         var (x, y) = _game.ObjectPlace(slot);
 
         // Every eighth enemy or so turns into a heart at once.
-        if ((state == Dead && Plain(type) == kind) || (state == Alive && type == Heart))
+        if ((state is Dead or Smoke && Plain(type) == kind) || (state == Alive && type == Heart))
         {
             if (kind == Birdo || Bosses.Contains(kind))
             {

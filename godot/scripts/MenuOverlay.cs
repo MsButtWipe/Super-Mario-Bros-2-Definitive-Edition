@@ -882,7 +882,8 @@ public partial class MenuOverlay : Node2D
             },
             "MOVESET" => new List<MenuItem>
             {
-                Choice("AIR TWIRL", "moveset/air_twirl", "A SPINNING JUMP, SAFE ON SPIKES", OnOff),
+                Choice("SPIN JUMP", "moveset/spin_jump", "CRUSHES ENEMIES, SAFE ON SPIKES", OnOff),
+                Choice("AIR TWIRL", "moveset/air_twirl", "SLOWS YOUR FALL FOR A MOMENT", new[] { "OFF", "JUMP", "SPIN JUMP" }),
                 Choice("GROUND POUND", "moveset/ground_pound", Touch.Wanted && _settings["touch/pound_button"] == 1 ? "ITS OWN BUTTON IN THE AIR" : "DOWN IN THE AIR", OnOff),
                 Choice("WALL SLIDE", "moveset/wall_slide", "HOLD TOWARDS A WALL IN THE AIR", OnOff),
                 Choice("WALL JUMP", "moveset/wall_jump", "JUMP OFF A WALL BESIDE YOU", OnOff),

@@ -1,19 +1,20 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Nescafe;
 
 namespace Smb2Godot;
 
 /// <summary>
-/// The moves from Super Mario Bros. Definitive Edition: Air Twirl, Ground
-/// Pound, Wall Jump, Dive, Jump Buffer and Coyote Time. They work by the same
+/// The moves from Super Mario Bros. Definitive Edition: Spin Jump, Air Twirl,
+/// Ground Pound, Wall Slide, Wall Jump, Dive, Jump Buffer and Coyote Time. They work by the same
 /// rules there. Speeds are in sixteenths of a pixel a frame.
 /// </summary>
 public sealed class Moveset
 {
     /// <summary>What someone holds that the NES has no button for.</summary>
-    public const int TwirlButton = 1, DiveButton = 2, PoundButton = 4, OnlyDown = 8;
+    public const int SpinButton = 1, DiveButton = 2, PoundButton = 4, OnlyDown = 8;
 
     private const ushort State = 0x50, XVelocity = 0x3C, YVelocity = 0x46, InAir = 0x99, Ducking = 0x9A, Holding = 0x9C;
     private const ushort Direction = 0x9D, Pose = 0xC7, Pressed = 0xF5, Held = 0xF7, Collision = 0x5A, StateTimer = 0x82;
@@ -24,6 +25,10 @@ public sealed class Moveset
     private const int FirstSprite = 8, Hidden = 0xEF;
     private const ushort CurrentObject = 0x12, OtherObject = 0xED, SubspaceOrJar = 0x0628;
     private const ushort SoundEffect1 = 0x0602, SoundEffect2 = 0x0604, SoundEffect3 = 0x0605, ScreenShake = 0x04C5;
+    private const ushort ObjectState = 0x51, ObjectAttributes = 0x65, ObjectTimer = 0x86, ObjectAnimation = 0x9F, SpawnsDoor = 0x049B, Unlinked = 0x0441;
+    private const ushort Defeated = 0x04AD; // since the last heart
+    private const byte Alive = 1, Smoke = 5, Lying = 4, Behind = 0x20, Tall = 0x40; // the last three are how an object looks
+    private const int SmokeTime = 0x1F, Heart = 0, HeartFlags = 7, DefeatsForHeart = 8;
     private const ushort LookedPage = 0xE8, LookedColumn = 0xE5, LookedRow = 0xE6;
 
     private const byte A = 0x80, B = 0x40, Up = 8, Down = 4, Left = 2, Right = 1;
@@ -32,7 +37,7 @@ public sealed class Moveset
     private const byte HurtsFromAbove = 1;
     private const byte Sky = 0x40, DiggableSand = 0x93, BombableBrick = 0x9D;
 
-    private const float SpinHeight = 0.9f, HighJump = 1.15f, BrickBounce = 0.75f;
+    private const float SpinHeight = 0.9f, HighJump = 1.15f;
     private const int TwirlTime = 12, TwirlPause = 18, TwirlFall = 11;
     private const int SlideFall = 13, KickSpeed = 40, KickTime = 9;
     private const float LetGo = 5 / 60f, NoWall = 0.5f;
@@ -40,7 +45,8 @@ public sealed class Moveset
     private const float SlideStop = 1.5f / 60, IceStop = 0.25f / 60, Bump = 0.4f;
     private const int HangTime = 15, LandTime = 12, PoundSpeed = 0x39; // any faster, and the game misses the floor
     private const int CoyoteTime = 6, BufferTime = 10;
-    private const int LowBounce = 0x28, HighBounce = 0x40;
+    private const int TwirlOnJump = 1, TwirlOnSpin = 2; // the choices in the settings
+    private const int CrushBounce = 8, LowBounce = 0x28, HighBounce = 0x40;
 
     // Whoever falls over from one hit. The rest gets stood on, as always.
     private static readonly byte[] Beatable =
@@ -56,7 +62,7 @@ public sealed class Moveset
     private sealed class Mover
     {
         public Kind Kind;
-        public bool Spin, StartSpin, StartHigh, Kicked, CanDive = true, Hopped;
+        public bool Spin, StartSpin, StartHigh, Kicked, CanDive = true;
         public int Twirl, Kick, Coyote, Buffer, Hang, Landed, Side, Buttons, LastY;
         public float Speed, FallOff;
 
@@ -66,6 +72,7 @@ public sealed class Moveset
     private readonly Extras _game;
     private readonly Party _party;
     private readonly Mover[] _movers = Enumerable.Range(0, Party.MaxPlayers).Select(_ => new Mover()).ToArray();
+    private readonly bool[] _hearts = new bool[Extras.Slots]; // whose smoke leaves a heart
     private int _shake; // for how long the picture still shakes from someone who landed hard
     private byte? _direction; // to put back after drawing the player the other way around
 
@@ -219,6 +226,7 @@ public sealed class Moveset
         var buttons = Buttons[_party.Active ? _party.Current : 0];
         var more = buttons & ~mover.Buttons;
         mover.Buttons = buttons;
+        LeaveHearts();
 
         if (_shake > 0)
         {
@@ -242,7 +250,9 @@ public sealed class Moveset
         var grounded = ram.Read(InAir) == 0;
         var empty = ram.Read(Holding) == 0;
         var jump = (pressed & A) != 0;
-        var twirl = (more & TwirlButton) != 0 && empty && Can("air_twirl");
+        var spinButton = (more & SpinButton) != 0 && empty;
+        var spin = spinButton && Can("spin_jump");
+        var twirl = empty && Allowed && _game.Choice("moveset/air_twirl") switch { TwirlOnJump => jump, TwirlOnSpin => spinButton, _ => false };
         var dive = (more & DiveButton) != 0 && empty && Can("dive") && mover.CanDive;
         
         // Down in the air, or the button on the screen, which leaves Down free there.
@@ -255,34 +265,30 @@ public sealed class Moveset
         }
 
         mover.Kick = Math.Max(mover.Kick - 1, 0);
-        mover.Twirl = Math.Max(mover.Twirl - 1, -TwirlPause);
-        mover.Hopped = false;
+
+        // On the way up there is nothing to hold up yet.
+        if (mover.Twirl <= 0 || (sbyte)ram.Read(YVelocity) >= 0)
+        {
+            mover.Twirl = Math.Max(mover.Twirl - 1, -TwirlPause);
+        }
 
         if (grounded && mover.Kind == Kind.None)
         {
-            if (mover.Spin && Dig(BrickBounce))
-            {
-                mover.Hopped = true;
-                grounded = false;
-            }
-            else
-            {
-                mover.Spin = false;
-                mover.Kicked = false;
-                mover.Kick = 0;
-                mover.Twirl = Math.Min(mover.Twirl, 0);
-                mover.CanDive = true;
-            }
+            mover.Spin = false;
+            mover.Kicked = false;
+            mover.Kick = 0;
+            mover.Twirl = Math.Min(mover.Twirl, 0);
+            mover.CanDive = true;
         }
 
         mover.Kicked &= mover.Kick > 0 || (sbyte)ram.Read(YVelocity) < 0;
 
         switch (mover.Kind)
         {
-            case Kind.Slide: SlideDown(mover, way, jump, twirl, dive, (pressed & Down) != 0, pound, grounded); break;
+            case Kind.Slide: SlideDown(mover, way, jump, spin, dive, (pressed & Down) != 0, pound, grounded); break;
             case Kind.Dive: DiveOn(mover, jump, pound, grounded); break;
             case Kind.Pound: PoundDown(mover, jump, (pressed & Up) != 0, dive, grounded); break;
-            default: Walk(mover, way, jump, twirl, dive, pound, grounded); break;
+            default: Walk(mover, way, jump, spin, twirl, dive, pound, grounded); break;
         }
 
         if (mover.Kick > 0)
@@ -292,13 +298,13 @@ public sealed class Moveset
         }
 
         // Holding either button makes a jump higher.
-        if ((mover.Spin || mover.StartSpin) && (buttons & TwirlButton) != 0)
+        if ((mover.Spin || mover.StartSpin) && (buttons & SpinButton) != 0)
         {
             ram.Write(Held, (byte)(ram.Read(Held) | A));
         }
     }
 
-    private void Walk(Mover mover, int way, bool jump, bool twirl, bool dive, bool pound, bool grounded)
+    private void Walk(Mover mover, int way, bool jump, bool spin, bool twirl, bool dive, bool pound, bool grounded)
     {
         var ram = _game.Ram;
         var speed = (sbyte)ram.Read(YVelocity);
@@ -313,7 +319,7 @@ public sealed class Moveset
         {
             mover.Coyote = Can("coyote_time") ? CoyoteTime : 0;
 
-            if (twirl)
+            if (spin)
             {
                 Jump(mover);
                 mover.StartSpin = true;
@@ -327,27 +333,27 @@ public sealed class Moveset
         }
 
         // Only after walking off an edge, and not after a jump or an enemy
-        mover.Coyote = speed < 0 || mover.Hopped ? 0 : Math.Max(mover.Coyote - 1, 0);
+        mover.Coyote = speed < 0 ? 0 : Math.Max(mover.Coyote - 1, 0);
         mover.Buffer = Math.Max(mover.Buffer - 1, 0);
 
-        if (mover.Coyote > 0 && (jump || twirl))
+        if (mover.Coyote > 0 && (jump || spin))
         {
             Jump(mover);
-            mover.StartSpin = twirl && !jump;
+            mover.StartSpin = spin && !jump;
         }
-        else if ((jump || twirl) && Can("wall_jump") && AtWall(mover, way, speed))
+        else if ((jump || spin) && Can("wall_jump") && AtWall(mover, way, speed))
         {
-            KickOff(mover, way, twirl && !jump);
+            KickOff(mover, way, spin && !jump);
         }
-        else if (jump)
-        {
-            mover.Buffer = Can("jump_buffer") ? BufferTime : 0;
-        }
-        else if (twirl && speed > 0 && !mover.Spin && ram.Read(Ducking) == 0 && mover.Twirl <= -TwirlPause)
+        else if (twirl && !mover.Spin && ram.Read(Ducking) == 0 && mover.Twirl <= -TwirlPause && !(jump && LandsSoon(speed)))
         {
             mover.Twirl = TwirlTime;
             mover.Kicked = false;
             ram.Write(SoundEffect1, ThrowSound);
+        }
+        else if (jump)
+        {
+            mover.Buffer = Can("jump_buffer") ? BufferTime : 0;
         }
         else if (pound)
         {
@@ -370,6 +376,47 @@ public sealed class Moveset
         ram.Write(InAir, 0);
         ram.Write(Pressed, (byte)(ram.Read(Pressed) | A));
         mover.Coyote = mover.Buffer = 0;
+        mover.Twirl = -TwirlPause; // ready for a twirl at once
+    }
+
+    /// <summary>So close to the ground, Jump is meant for the next jump.</summary>
+    private bool LandsSoon(int speed)
+    {
+        if (speed <= 0 || !Can("jump_buffer"))
+        {
+            return false;
+        }
+
+        var feet = Feet;
+
+        for (var row = feet >> 4; row <= (feet + (speed * BufferTime / 16)) >> 4; row++)
+        {
+            if (Below(row).Any(place => PortalGun.IsFloor(TallLevel.Tile(_game.Ram, place.Page, place.Line, place.Across))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int Feet => (short)((_game.Ram.Read(YHi) << 8) | _game.Ram.Read(YLo)) + 32;
+
+    /// <summary>The one or two tiles of a row that are below the player.</summary>
+    private IEnumerable<(int Page, int Line, int Across)> Below(int row)
+    {
+        var ram = _game.Ram;
+        var x = (short)((ram.Read(XHi) << 8) | ram.Read(XLo));
+
+        foreach (var column in new[] { (x + 4) >> 4, (x + 11) >> 4 }.Distinct())
+        {
+            var (page, across, line) = _game.Horizontal ? (column >> 4, column & 15, row) : (row / 15, column, row % 15);
+
+            if (row >= 0 && across is >= 0 and <= 15 && line <= 14 && page is >= 0 and <= 9)
+            {
+                yield return (ram.Read(SubspaceOrJar) != 0 ? 10 : page, line, across);
+            }
+        }
     }
 
     private void Mask(int buttons)
@@ -416,13 +463,13 @@ public sealed class Moveset
         _game.Ram.Write(Direction, (byte)(side < 0 ? 1 : 0));
     }
 
-    private void SlideDown(Mover mover, int way, bool jump, bool twirl, bool dive, bool down, bool pound, bool grounded)
+    private void SlideDown(Mover mover, int way, bool jump, bool spin, bool dive, bool down, bool pound, bool grounded)
     {
         var ram = _game.Ram;
 
-        if ((jump || twirl) && Can("wall_jump"))
+        if ((jump || spin) && Can("wall_jump"))
         {
-            KickOff(mover, mover.Side, twirl && !jump);
+            KickOff(mover, mover.Side, spin && !jump);
             return;
         }
 
@@ -563,7 +610,7 @@ public sealed class Moveset
             Stop(mover);
             return;
         }
-        else if (grounded && !Dig(0))
+        else if (grounded && !Dig())
         {
             mover.Landed = LandTime;
             _shake = _game.On("visuals/screen_shake") ? 7 : 0;
@@ -574,11 +621,9 @@ public sealed class Moveset
     }
 
     /// <summary>Whoever is big breaks what bombs and digging can, below them. Returns whether anything broke.</summary>
-    private bool Dig(float bounce)
+    private bool Dig()
     {
         var ram = _game.Ram;
-        var x = (short)((ram.Read(XHi) << 8) | ram.Read(XLo));
-        var row = (((short)((ram.Read(YHi) << 8) | ram.Read(YLo))) + 32) >> 4;
         var broke = false;
 
         if (ram.Read(Small) != 0 || ram.Read(SubspaceOrJar) == 2)
@@ -586,18 +631,8 @@ public sealed class Moveset
             return false;
         }
 
-        foreach (var column in new[] { (x + 4) >> 4, (x + 11) >> 4 }.Distinct())
+        foreach (var (page, line, across) in Below(Feet >> 4).ToArray())
         {
-            var jar = ram.Read(SubspaceOrJar) != 0;
-            var (page, across, line) = _game.Horizontal ? (column >> 4, column & 15, row) : (row / 15, column, row % 15);
-
-            if (row < 0 || across is < 0 or > 15 || line > 14 || page is < 0 or > 9)
-            {
-                continue;
-            }
-
-            page = jar ? 10 : page;
-
             if (TallLevel.Tile(ram, page, line, across) is not (DiggableSand or BombableBrick))
             {
                 continue;
@@ -615,11 +650,6 @@ public sealed class Moveset
         {
             ram.Write(InAir, 1);
             ram.Write(SoundEffect1, HitSound);
-
-            if (bounce > 0)
-            {
-                ram.Write(YVelocity, (byte)(sbyte)(-HighBounce * bounce));
-            }
         }
 
         return broke;
@@ -708,20 +738,25 @@ public sealed class Moveset
 
         var slot = ram.Read(CurrentObject);
         var type = _game.Get(ObjectType, slot);
-        var feet = (short)((ram.Read(YHi) << 8) | ram.Read(YLo)) + 32;
         var top = (short)((_game.Get(ObjectYHi, slot) << 8) | _game.Get(ObjectYLo, slot));
-        var above = (sbyte)ram.Read(YVelocity) > 0 && feet < top + 12;
+        var over = Feet < top + 12;
+        var above = over && (sbyte)ram.Read(YVelocity) > 0;
         var spiky = (_game.Get(ObjectFlags, slot) & HurtsFromAbove) != 0;
 
-        if (Array.IndexOf(Untouchable, type) >= 0 || (mover.Kind != Kind.Dive && !above))
+        if (Array.IndexOf(Untouchable, type) >= 0 || (mover.Kind != Kind.Dive && !above && !(mover.Spin && spiky && over)))
         {
             return;
         }
 
         if (mover.Spin && spiky)
         {
-            Bounce();
-            ram.Write(SoundEffect1, HitSound);
+            // Still in reach on the way up again, but that must not hurt either.
+            if (above)
+            {
+                Bounce(LowBounce);
+                ram.Write(SoundEffect1, HitSound);
+            }
+
             cpu.X = ram.Read(OtherObject);
             cpu.Return();
             return;
@@ -732,20 +767,77 @@ public sealed class Moveset
             return;
         }
 
-        if (mover.Spin)
+        ram.Write(SoundEffect1, HitSound);
+
+        if (mover.Spin && _game.Get(SpawnsDoor, slot) == 0)
         {
-            Bounce();
+            Bounce(CrushBounce);
+            Vanish(slot);
+            cpu.X = ram.Read(OtherObject);
+            cpu.Y = slot;
+            cpu.Return();
+            return;
         }
 
-        ram.Write(SoundEffect1, HitSound);
+        if (mover.Spin)
+        {
+            Bounce(CrushBounce);
+        }
+
         cpu.X = slot;
         cpu.Jump(_game.Code.Address("KillEnemy"));
     }
 
-    private void Bounce()
+    /// <summary>Nothing is left of whoever gets crushed but smoke. It counts for the next heart as always.</summary>
+    private void Vanish(byte slot)
     {
-        var high = (_game.Ram.Read(Held) & A) != 0 || (Now.Buttons & TwirlButton) != 0;
-        _game.Ram.Write(YVelocity, (byte)(sbyte)-(high ? HighBounce : LowBounce));
+        var looks = _game.Get(ObjectAttributes, slot);
+
+        if ((looks & (Tall | Lying)) == Tall)
+        {
+            // One puff in the middle of who is two sprites high
+            var y = ((_game.Get(ObjectYHi, slot) << 8) | _game.Get(ObjectYLo, slot)) + 8;
+            _game.Set(ObjectYHi, slot, y >> 8);
+            _game.Set(ObjectYLo, slot, y & 0xFF);
+        }
+
+        _game.Set(ObjectAttributes, slot, (looks & Behind) | 1);
+        _game.Set(ObjectFlags, slot, 0);
+        _game.Set(ObjectState, slot, Smoke);
+        _game.Set(ObjectAnimation, slot, Smoke);
+        _game.Set(ObjectTimer, slot, SmokeTime);
+        var count = _game.Ram.Read(Defeated) + 1;
+        _hearts[slot] = count >= DefeatsForHeart;
+        _game.Ram.Write(Defeated, (byte)(_hearts[slot] ? 0 : count));
+    }
+
+    /// <summary>Every eighth enemy leaves a heart, where its smoke was.</summary>
+    private void LeaveHearts()
+    {
+        for (var slot = 0; slot < _hearts.Length; slot++)
+        {
+            if (!_hearts[slot] || (_game.Get(ObjectState, slot) == Smoke && _game.Get(ObjectTimer, slot) > 1))
+            {
+                continue;
+            }
+
+            _hearts[slot] = false;
+
+            if (_game.Get(ObjectState, slot) == Smoke)
+            {
+                _game.Set(ObjectState, slot, Alive);
+                _game.Set(ObjectAttributes, slot, 0);
+                _game.Set(ObjectFlags, slot, HeartFlags);
+                _game.Set(ObjectType, slot, Heart);
+                _game.Set(Unlinked, slot, 0xFF);
+            }
+        }
+    }
+
+    private void Bounce(int low)
+    {
+        var high = (_game.Ram.Read(Held) & A) != 0 || (Now.Buttons & SpinButton) != 0;
+        _game.Ram.Write(YVelocity, (byte)(sbyte)-(high ? HighBounce : low));
         _game.Ram.Write(InAir, 1);
     }
 }
