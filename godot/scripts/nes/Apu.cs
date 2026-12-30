@@ -66,6 +66,7 @@ namespace Nescafe
         /// <summary>How high a channel plays, 1 for as the game asks. The first three are possible.</summary>
         public void SetPitch(int channel, float pitch)
         {
+            Settle(0);
             if (channel == 0) _pulse1.Pitch = pitch;
             else if (channel == 1) _pulse2.Pitch = pitch;
             else if (channel == 2) _triangle.Pitch = pitch;
@@ -99,6 +100,9 @@ namespace Nescafe
             _nextFrameStep = 0;
             _frameIrq = false;
             _sampleCounter = 0;
+            _elapsed = 0;
+            FindOutputs();
+            _quiet = 0;
             ClearAccumulator();
             _hpInput = 0;
             _hpOutput = 0;
@@ -117,39 +121,15 @@ namespace Nescafe
         {
             if (StandsStill) return;
 
-            // Channel outputs change at most every few cycles, so advancing one
-            // CPU instruction at a time keeps the sound accurate and cheap.
-            _pulse1Sum += _pulse1.Output() * cpuCycles;
-            _pulse2Sum += _pulse2.Output() * cpuCycles;
-            _triangleSum += _triangle.Output() * cpuCycles;
-            _noiseSum += _noise.Output() * cpuCycles;
-            _dmcSum += _dmc.Output * cpuCycles;
-            _accumulated += cpuCycles;
-
-            _pulse1.ClockTimer(cpuCycles);
-            _pulse2.ClockTimer(cpuCycles);
-            _triangle.ClockTimer(cpuCycles);
-            _noise.ClockTimer(cpuCycles);
-            _dmc.ClockTimer(cpuCycles);
-
-            if (_frameCycle + cpuCycles < _nextFrameStep)
-            {
-                _frameCycle += cpuCycles;
-            }
-            else
-            {
-                for (var i = 0; i < cpuCycles; i++)
-                {
-                    ClockFrameCounter();
-                }
-
-                _nextFrameStep = NextFrameStep();
-            }
+            // Until a channel changes what it puts out, time only adds up.
+            _elapsed += cpuCycles;
+            if (_elapsed >= _quiet) Settle(cpuCycles);
 
             _sampleCounter += cpuCycles;
 
             if (_sampleCounter >= CyclesPerSample)
             {
+                Settle(0);
                 _samples.Add(Mix());
 
                 do
@@ -158,6 +138,65 @@ namespace Nescafe
                 }
                 while (_sampleCounter >= CyclesPerSample);
             }
+        }
+
+        int _elapsed; // cycles that are not in the sums yet
+        int _quiet; // for so many nothing changes
+        int _out1, _out2, _out3, _out4, _out5;
+
+        /// <summary>
+        /// Works out the cycles that have passed. If something happens in them,
+        /// then in the last ones, of which there are this many.
+        /// </summary>
+        void Settle(int last)
+        {
+            if (_elapsed > 0)
+            {
+                _pulse1Sum += _out1 * _elapsed;
+                _pulse2Sum += _out2 * _elapsed;
+                _triangleSum += _out3 * _elapsed;
+                _noiseSum += _out4 * _elapsed;
+                _dmcSum += _out5 * _elapsed;
+                _accumulated += _elapsed;
+
+                bool changes = _elapsed >= _quiet;
+                _quiet -= _elapsed;
+
+                _pulse1.ClockTimer(_elapsed);
+                _pulse2.ClockTimer(_elapsed);
+                _triangle.ClockTimer(_elapsed);
+                _noise.ClockTimer(_elapsed);
+                _dmc.ClockTimer(_elapsed);
+
+                if (_frameCycle + _elapsed < _nextFrameStep)
+                {
+                    _frameCycle += _elapsed;
+                }
+                else
+                {
+                    _frameCycle += _elapsed - last;
+
+                    for (var i = 0; i < last; i++)
+                    {
+                        ClockFrameCounter();
+                    }
+
+                    _nextFrameStep = NextFrameStep();
+                }
+
+                _elapsed = 0;
+                if (changes) FindOutputs();
+            }
+        }
+
+        void FindOutputs()
+        {
+            _out1 = _pulse1.Output();
+            _out2 = _pulse2.Output();
+            _out3 = _triangle.Output();
+            _out4 = _noise.Output();
+            _out5 = _dmc.Output;
+            _quiet = Math.Min(Math.Min(Math.Min(_pulse1.Left, _pulse2.Left), Math.Min(_triangle.Left, _noise.Left)), Math.Min(_dmc.Left, _nextFrameStep - _frameCycle));
         }
 
         /// <summary>
@@ -172,6 +211,7 @@ namespace Nescafe
 
         public byte ReadStatus()
         {
+            Settle(0);
             var status = 0;
 
             if (_pulse1.Length > 0) status |= 0x01;
@@ -189,6 +229,13 @@ namespace Nescafe
         }
 
         public void WriteRegister(ushort address, byte value)
+        {
+            Settle(0);
+            Change(address, value);
+            FindOutputs();
+        }
+
+        void Change(ushort address, byte value)
         {
             switch (address)
             {
@@ -387,6 +434,10 @@ namespace Nescafe
 
             int _timerPeriod;
             int _timer;
+
+            /// <summary>Cycles until it may change by itself.</summary>
+            public int Left => _timer;
+
             int _duty;
             int _dutyPos;
             int _volumeParam;
@@ -568,6 +619,10 @@ namespace Nescafe
 
             int _timerPeriod;
             int _timer;
+
+            /// <summary>Cycles until it may change by itself.</summary>
+            public int Left => _timer;
+
             int _step;
             bool _control;
             int _linearReload;
@@ -675,6 +730,10 @@ namespace Nescafe
 
             int _timerPeriod;
             int _timer;
+
+            /// <summary>Cycles until it may change by itself.</summary>
+            public int Left => _timer;
+
             int _lfsr = 1;
             bool _mode;
             int _volumeParam;
@@ -805,6 +864,10 @@ namespace Nescafe
             public int BytesRemaining;
 
             int _timer;
+
+            /// <summary>Cycles until it may change by itself.</summary>
+            public int Left => _timer;
+
             int _rateIndex;
             int _sampleAddress = 0xC000;
             int _sampleLength = 1;

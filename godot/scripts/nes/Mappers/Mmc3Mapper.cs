@@ -38,6 +38,8 @@ namespace Nescafe.Mappers
         {
             _console = console;
 
+            _program = console.Cartridge.Program;
+            _graphics = console.Cartridge.Graphics;
             _bankRegisters = new byte[8];
 
             // 6 switchable CHR banks
@@ -90,6 +92,19 @@ namespace Nescafe.Mappers
 
             return data;
         }
+
+        public override byte ReadProgram(ushort address)
+        {
+            return _program[_prgOffsets[(address - 0x8000) >> 13] + (address & 0x1FFF)];
+        }
+
+        public override byte ReadPattern(int address)
+        {
+            return _graphics[_chrOffsets[address >> 10] + (address & 0x3FF)];
+        }
+
+        // The cartridge's own
+        readonly byte[] _program, _graphics;
 
         /// <summary>
         /// Writes a byte to the specified address.
@@ -178,6 +193,8 @@ namespace Nescafe.Mappers
             // Read "IRQ Specifics" at https://wiki.nesdev.com/w/index.php/MMC3
             if (renderingEnabled && cycle == 315 && ((scanline >= 0 && scanline < 240) || scanline == 261)) ClockA12();
         }
+
+        public override bool MayInterrupt => _irqEnabled;
 
         void ClockA12()
         {

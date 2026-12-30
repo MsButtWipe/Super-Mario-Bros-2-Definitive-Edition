@@ -140,6 +140,8 @@ namespace Nescafe
             Apu.Reset();
 
             _frameEvenOdd = false;
+            _owed = 0;
+            _untilEvent = 0;
             return true;
         }
 
@@ -169,8 +171,63 @@ namespace Nescafe
 
                 Apu.Step(cpuCycles);
 
-                Ppu.Run(cpuCycles * 3); // 3 PPU cycles for each CPU cycle
+                _owed += cpuCycles * 3; // 3 PPU cycles for each CPU cycle
+
+                if (_owed >= _untilEvent)
+                {
+                    CatchUp();
+                    _untilEvent = Ppu.UntilEvent();
+                }
+                else if (Cpu.Waits)
+                {
+                    SkipWaiting();
+                }
             }
+
+            CatchUp();
+        }
+
+        // Most of the time the game waits in a small loop for the next interrupt.
+        // The rounds until then are all the same.
+        void SkipWaiting()
+        {
+            int[] steps = Cpu.Round;
+            int count = Cpu.RoundSteps, round = Cpu.RoundCycles, rounds = 0;
+
+            while (_owed + (round * 3) < _untilEvent)
+            {
+                for (int i = 0; i < count; i++) Apu.Step(steps[i]);
+                _owed += round * 3;
+                rounds++;
+            }
+
+            Cpu.PassRounds(rounds);
+        }
+
+        /// <summary>The mapper was written to: there may be other graphics now, or interrupts.</summary>
+        public void MapperChanged()
+        {
+            Ppu.SpritesChanged();
+            _untilEvent = 0;
+        }
+
+        // The PPU cycles that have passed but were not worked out yet, and after
+        // how many of them it does something the CPU notices by itself.
+        int _owed, _untilEvent;
+
+        /// <summary>
+        /// Brings the PPU to where the CPU is. It works through many cycles at
+        /// once, so it only does when something wants to know or change its
+        /// state, or when it would interrupt the CPU or end the line.
+        /// </summary>
+        public void CatchUp()
+        {
+            if (_owed == 0) return;
+
+            int cycles = _owed;
+            _owed = 0;
+            _untilEvent -= cycles;
+            Ppu.Run(cycles);
         }
 
         /// <summary>
@@ -185,6 +242,8 @@ namespace Nescafe
 
         void FinishWork()
         {
+            CatchUp();
+
             while (_spareTime > 0 && !StopNow && NeedsTime())
             {
                 _spareTime -= Cpu.Step();

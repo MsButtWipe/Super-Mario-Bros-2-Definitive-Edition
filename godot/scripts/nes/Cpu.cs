@@ -194,6 +194,8 @@ namespace Nescafe
             irqInterrupt = false;
             _callDepth = 0;
             _interrupts = 0;
+            _roundState = -1;
+            Waits = false;
         }
 
         /// <summary>
@@ -307,6 +309,8 @@ namespace Nescafe
                 if (hook == null) return;
 
                 ushort at = PC;
+                _memory.Touched = true;
+                _console.CatchUp(); // it may look at the picture
                 hook();
                 if (PC == at) return;
             }
@@ -375,7 +379,7 @@ namespace Nescafe
                 Irq();
             }
 
-            if (_hooks != null)
+            if (_hooks != null && (PC < 0x8000 || _hooks[_console.Mapper.PrgOffset(PC)] != null))
             {
                 int before = Cycles;
                 RunHooks();
@@ -383,7 +387,8 @@ namespace Nescafe
                 if (PC == CallReturn) return 0;
             }
 
-            byte opCode = _memory.Read(PC);
+            ushort from = PC;
+            byte opCode = _memory.Read(from);
 
             AddressMode mode = (AddressMode)_addressModes[opCode];
 
@@ -449,7 +454,54 @@ namespace Nescafe
             if (pageCrossed) Cycles += _instructionPageCycles[opCode];
             _instructions[opCode](mode, address);
 
-            return Cycles - cyclesOrig;
+            int took = Cycles - cyclesOrig;
+
+            if (_roundSteps < Round.Length) Round[_roundSteps] = took;
+            _roundSteps++;
+            Waits = false;
+            if (PC < from && from - PC <= 16 && _callDepth == 0) EndRound(took);
+
+            return took;
+        }
+
+        // --- Waiting in a loop ---------------------------------------------
+
+        /// <summary>
+        /// Whether the last instructions were a loop that has changed nothing,
+        /// not even the registers, so that it goes on until an interrupt.
+        /// </summary>
+        public bool Waits { get; private set; }
+
+        /// <summary>How long each instruction of that loop takes.</summary>
+        public readonly int[] Round = new int[8];
+        public int RoundSteps { get; private set; }
+        public int RoundCycles { get; private set; }
+
+        int _roundSteps, _roundStart;
+        long _roundState;
+
+        void EndRound(int took)
+        {
+            long state = PC | ((long)A << 16) | ((long)X << 24) | ((long)Y << 32) | ((long)S << 40) | ((long)GetStatusFlags() << 48);
+
+            if (state == _roundState && !_memory.Touched && _roundSteps <= Round.Length && !nmiInterrupt && (!irqInterrupt || I))
+            {
+                Waits = true;
+                RoundSteps = _roundSteps;
+                RoundCycles = Cycles - _roundStart;
+            }
+
+            _roundState = state;
+            _roundStart = Cycles;
+            _roundSteps = 0;
+            _memory.Touched = false;
+        }
+
+        /// <summary>The loop has gone round this often.</summary>
+        public void PassRounds(int count)
+        {
+            Cycles += RoundCycles * count;
+            _roundStart = Cycles;
         }
 
         void SetZn(byte value)

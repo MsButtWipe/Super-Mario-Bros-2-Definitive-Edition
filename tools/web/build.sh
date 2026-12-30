@@ -40,5 +40,6 @@ for part in audio.worklet audio.position.worklet; do cp "$W/lib/godot.$part.js" 
 cp "$ROOT/godot/icon.png" "$PAGE/index.png"
 cp "$HERE/Play in Browser.cmd" "$PAGE/"
 touch "$PAGE/.nojekyll" # GitHub Pages leaves out folders that begin with _ otherwise
+python "$HERE/lighter.py" "$PAGE"
 python "$HERE/page.py" "$W/lib/godot.html" "$PAGE"
 echo "Done: godot/build/web, $(du -sm "$PAGE" | cut -f1) MB"

@@ -57,6 +57,12 @@ namespace Nescafe
             return _paletteRam[index];
         }
 
+        /// <summary>Reads what is in a place of the screens, $2000 to $2FFF.</summary>
+        public byte ReadTable(ushort address)
+        {
+            return _vRam[_console.Mapper.VramAddressToIndex(address)];
+        }
+
         /// <summary>
         /// Read a byte of memory from the specified address.
         /// </summary>

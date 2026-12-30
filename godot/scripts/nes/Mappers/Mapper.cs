@@ -81,6 +81,9 @@ namespace Nescafe.Mappers
             
         }
 
+        /// <summary>Whether <see cref="Step"/> could interrupt the CPU now.</summary>
+        public virtual bool MayInterrupt => true;
+
         /// <summary>Offset in the graphics ROM of what is mapped in each 1 KB of the pattern tables.</summary>
         public virtual int ChrOffset(int slot)
         {
@@ -103,6 +106,18 @@ namespace Nescafe.Mappers
         /// <returns>The byte read from the specified address</returns>
         /// <param name="address">The address to read from</param>
         public abstract byte Read(ushort address);
+
+        /// <summary>The same for an address from $8000.</summary>
+        public virtual byte ReadProgram(ushort address)
+        {
+            return Read(address);
+        }
+
+        /// <summary>The same for an address in the pattern tables, below $2000.</summary>
+        public virtual byte ReadPattern(int address)
+        {
+            return Read((ushort)address);
+        }
 
         /// <summary>
         /// Writes a byte of memory to the specified cartridge address

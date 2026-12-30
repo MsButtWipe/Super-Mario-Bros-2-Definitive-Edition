@@ -133,8 +133,16 @@ public sealed partial class WideRenderer
         return -1;
     }
 
+    /// <summary>
+    /// Whether the last picture was made without that of the NES, which then
+    /// need not be drawn. See <see cref="Nescafe.Ppu.Unseen"/>.
+    /// </summary>
+    public bool HasOwnPicture { get; private set; }
+
     public void Render(int width, GameScreen screen)
     {
+        HasOwnPicture = true;
+
         if (screen == GameScreen.Level && Split != null && Intro == null && _console.Ppu.FrameHasBackground && RenderViews())
         {
             return;
@@ -176,7 +184,9 @@ public sealed partial class WideRenderer
             return;
         }
 
-        if (extra <= 0 && (Backgrounds == null || screen != GameScreen.Level))
+        HasOwnPicture = false;
+
+        if (extra <= 0 && (Backgrounds == null || screen != GameScreen.Level) && !Unseen(screen))
         {
             NesLeft = 0;
             CopyFrame();
@@ -212,7 +222,7 @@ public sealed partial class WideRenderer
 
         if (Shadows && screen == GameScreen.Level && _console.Ppu.FrameHasBackground)
         {
-            DrawShadows(extra > 0, false);
+            DrawShadows(extra > 0 || Unseen(screen), Unseen(screen));
         }
 
         if (screen == GameScreen.Level && _console.Ppu.FrameHasBackground)
@@ -222,6 +232,10 @@ public sealed partial class WideRenderer
 
         Update();
     }
+
+    // The picture of the NES is missing if this is the first time it is needed.
+    // Then all of the level is drawn from the map, as beside the NES screen.
+    private bool Unseen(GameScreen screen) => screen == GameScreen.Level && _tileQuads >= 0 && _console.Ppu.Unseen && _console.Ppu.FrameHasBackground;
 
     public static int Shaded(int rgb)
     {
@@ -391,7 +405,7 @@ public sealed partial class WideRenderer
 
     private void CopyLevelFrame()
     {
-        if (_noSprites)
+        if (_noSprites || Unseen(GameScreen.Level))
         {
             return;
         }
@@ -656,7 +670,7 @@ public sealed partial class WideRenderer
 
         if (ppu.FrameHasSprites && !_noSprites)
         {
-            DrawSideSprites();
+            DrawSideSprites(Unseen(GameScreen.Level) ? _console.Ppu.FrameExtra : null);
         }
 
         CopyLevelFrame();
@@ -689,7 +703,7 @@ public sealed partial class WideRenderer
 
         if (_console.Ppu.FrameHasSprites && !_noSprites)
         {
-            DrawSideSprites();
+            DrawSideSprites(Unseen(GameScreen.Level) ? _console.Ppu.FrameExtra : null);
         }
 
         CopyLevelFrame();
@@ -828,7 +842,7 @@ public sealed partial class WideRenderer
     /// <summary>Draws the background beside the NES screen from the tiles of the area.</summary>
     private void DrawSides(Func<int, int, byte> tileAt, int left, int top, bool tall = false)
     {
-        if (_noSprites)
+        if (_noSprites || Unseen(GameScreen.Level))
         {
             DrawMap(tileAt, left, 0, _width, top, tall);
             return;

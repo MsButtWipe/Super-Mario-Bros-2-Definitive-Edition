@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 
 namespace Smb2Godot;
 
@@ -71,23 +72,55 @@ public sealed class Curtains<T> where T : struct
     /// <summary>Draws both sides of a picture in which the original screen starts at the given column.</summary>
     public void Draw(T[] picture, int width, int left)
     {
-        // All of it is made from the original part, so that has to stay as it is until the end.
-        for (var x = _edge; x < left + _start; x++)
+        if (_width != width || _left != left)
         {
-            for (var y = _top; y < _bottom; y++)
-            {
-                picture[(y * width) + x] = At(picture, width, left, x - left, y, false);
-            }
+            (_width, _left) = (width, left);
+            _drawn = new T[width * _bottom];
+            _madeFrom = new T[256 * _bottom];
+            _known = new bool[_bottom];
         }
 
-        for (var x = _edge; x < width - left - 256 + _start; x++)
+        var (ends, begins) = (left + _start, width - (width - left - 256 + _start));
+
+        for (var y = _top; y < _bottom; y++)
         {
-            for (var y = _top; y < _bottom; y++)
+            // A line is only made from the same line of the original part. It stays the same most of the time.
+            var line = picture.AsSpan(y * width, width);
+            var drawn = _drawn.AsSpan(y * width, width);
+            var original = line.Slice(left, 256);
+            var before = _madeFrom.AsSpan(y * 256, 256);
+
+            if (!_known[y] || !MemoryMarshal.AsBytes(original).SequenceEqual(MemoryMarshal.AsBytes(before)))
             {
-                picture[(y * width) + width - 1 - x] = At(picture, width, left, x - (width - left - 256), y, true);
+                original.CopyTo(before);
+                _known[y] = true;
+
+                for (var x = _edge; x < ends; x++)
+                {
+                    drawn[x] = At(picture, width, left, x - left, y, false);
+                }
+
+                for (var x = _edge; x < width - begins; x++)
+                {
+                    drawn[width - 1 - x] = At(picture, width, left, x - (width - left - 256), y, true);
+                }
+            }
+
+            if (ends > _edge)
+            {
+                drawn[_edge..ends].CopyTo(line[_edge..]);
+            }
+
+            if (width - _edge > begins)
+            {
+                drawn[begins..(width - _edge)].CopyTo(line[begins..]);
             }
         }
     }
+
+    private int _width, _left;
+    private T[] _drawn, _madeFrom;
+    private bool[] _known;
 
     private static T Original(T[] picture, int width, int left, int x, int y, bool right)
     {

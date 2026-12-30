@@ -1,6 +1,7 @@
 using Nescafe;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Smb2Godot;
 
@@ -73,16 +74,26 @@ public sealed partial class StyleRenderer
             return;
         }
 
-        // From the end, so that no pixel counts as a shadow's cause twice
-        for (var y = 239; y >= WideRenderer.ShadowOffset; y--)
-        {
-            for (var x = _width - 1; x >= WideRenderer.ShadowOffset; x--)
-            {
-                var at = (y * _width) + x;
+        const int offset = WideRenderer.ShadowOffset;
+        const byte covers = Level | InFront | Sprite | Near, casts = Level | Sprite;
+        var length = _width - offset;
 
-                if ((_content[at] & (Level | InFront | Sprite | Near)) == 0 && (_content[at - (WideRenderer.ShadowOffset * (_width + 1))] & (Level | Sprite)) != 0)
+        for (var y = offset; y < 240; y++)
+        {
+            var here = _content.AsSpan((y * _width) + offset, length);
+            var cause = _content.AsSpan((y - offset) * _width, length);
+            var pixels = _pixels.AsSpan((y * _width) + offset, length);
+
+            for (var x = 0; x < length; x++)
+            {
+                // Eight at a time where there is nothing to do
+                if (x + 8 <= length && (MemoryMarshal.Read<ulong>(cause[x..]) & (casts * 0x0101010101010101UL)) == 0)
                 {
-                    _pixels[at] = WideRenderer.Shaded(_pixels[at]);
+                    x += 7;
+                }
+                else if ((cause[x] & casts) != 0 && (here[x] & covers) == 0)
+                {
+                    pixels[x] = WideRenderer.Shaded(pixels[x]);
                 }
             }
         }
@@ -309,6 +320,12 @@ public sealed partial class StyleRenderer
 
         var tile = _pack.Tiles[number];
 
+        if (!half && left >= 0 && top >= 0 && left + 8 <= _width && top + 8 <= 240)
+        {
+            DrawWhole(tile, cell, left, top, content);
+            return;
+        }
+
         for (var y = Math.Max(0, -top); y < 8 && top + y < 240; y++)
         {
             var row = (cell.FlipY ? 7 - y : y) * 8;
@@ -334,6 +351,32 @@ public sealed partial class StyleRenderer
 
                 _pixels[at + x] = rgb;
                 _content[at + x] = content;
+            }
+        }
+    }
+
+    // The same for most cells, of which nothing is beside the picture
+    private void DrawWhole(byte[] tile, StylePack.Cell cell, int left, int top, byte content)
+    {
+        var (across, down) = (cell.FlipX ? 7 : 0, cell.FlipY ? 7 : 0);
+        var colors = _colors.AsSpan(cell.Color);
+
+        for (var y = 0; y < 8; y++)
+        {
+            var from = tile.AsSpan((y ^ down) * 8, 8);
+            var at = ((top + y) * _width) + left;
+            var pixels = _pixels.AsSpan(at, 8);
+            var contents = _content.AsSpan(at, 8);
+
+            for (var x = 0; x < 8; x++)
+            {
+                var color = from[x ^ across];
+
+                if (color != 0)
+                {
+                    pixels[x] = colors[color];
+                    contents[x] = content;
+                }
             }
         }
     }

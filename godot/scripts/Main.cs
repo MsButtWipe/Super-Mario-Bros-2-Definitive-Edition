@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace Smb2Godot;
 
@@ -1281,7 +1282,11 @@ public partial class Main : Node2D
         while (_accumulator >= NesFrameTime)
         {
             _accumulator -= NesFrameTime;
+
+            // The game's own picture is not needed where another style draws the level, or when the next one comes right after it.
+            _console.Ppu.Unseen = !_menu.IsOpen && ShowsLevel && (_renderer.HasOwnPicture || _accumulator >= NesFrameTime);
             RunFrame(speed);
+            _console.Ppu.Unseen &= !Loading;
             SkipLoading();
             ran = true;
 
@@ -1350,10 +1355,15 @@ public partial class Main : Node2D
         BlackFrames += Loading ? 1 : 0;
         MoveCurtain(delta, width);
 
-        if (!HoldsPicture)
+        // Screens can be faster than the game.
+        var same = !ran && _shown == (_renderer, _renderer.Style, width) && _screen == GameScreen.Level && !_menu.IsOpen;
+
+        if (!HoldsPicture && !same)
         {
             _renderer.Render(width, _screen);
         }
+
+        _shown = HoldsPicture || _menu.IsOpen ? default : (_renderer, _renderer.Style, width);
 
         _look.Show(_origin, new Vector2(width, 240));
         QueueRedraw();
@@ -1361,6 +1371,8 @@ public partial class Main : Node2D
         WorkTime = (Time.GetTicksUsec() - began) / 1000.0;
         _dev.Tick(this);
     }
+
+    private (WideRenderer, StyleRenderer, int) _shown; // what the picture was drawn with, while a level is played
 
     /// <summary>Whether the intro of Super Mario Advance is in the place of the title screen.</summary>
     private bool ShowsIntro => _intro != null && _settings["visuals/title_screen"] == 1 && _screen == GameScreen.Title && !_story;
@@ -2258,6 +2270,8 @@ public partial class Main : Node2D
     private int _gapsBefore;
     private double _soundAt;
 
+    private readonly List<Vector2> _pushed = new();
+
     private void PushAudio(float[] samples, double speed)
     {
         _dev.Record(samples);
@@ -2287,7 +2301,7 @@ public partial class Main : Node2D
             // Starting, or it ran dry: build up a cushion first.
             for (var i = 0; i < target; i++)
             {
-                _playback.PushFrame(new Vector2(_lastSample, _lastSample));
+                _pushed.Add(new Vector2(_lastSample, _lastSample));
             }
 
             free -= target;
@@ -2309,7 +2323,13 @@ public partial class Main : Node2D
 
             _lastSample = sum / (last - first);
             side /= last - first;
-            _playback.PushFrame(new Vector2(_lastSample + side, _lastSample - side));
+            _pushed.Add(new Vector2(_lastSample + side, _lastSample - side));
+        }
+
+        if (_pushed.Count > 0)
+        {
+            _playback.PushBuffer(CollectionsMarshal.AsSpan(_pushed));
+            _pushed.Clear();
         }
 
         SoundLost += Math.Max(0, samples.Length - _soundAt);

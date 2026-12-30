@@ -161,6 +161,9 @@ namespace Nescafe
             ExtraSprites.Clear();
         }
 
+        /// <summary>Whether something was written, or read from what is not only memory, since this was last cleared.</summary>
+        public bool Touched;
+
         // Return the index in internalRam of the address (handle mirroring)
         ushort HandleInternalRamMirror(ushort address)
         {
@@ -177,11 +180,13 @@ namespace Nescafe
 
         void WritePpuRegister(ushort address, byte data)
         {
+            _console.CatchUp();
             _console.Ppu.WriteToRegister(GetPpuRegisterFromAddress(address), data);
         }
 
         byte ReadPpuRegister(ushort address)
         {
+            _console.CatchUp();
             return _console.Ppu.ReadFromRegister(GetPpuRegisterFromAddress(address));
         }
 
@@ -229,15 +234,20 @@ namespace Nescafe
             byte data;
             if (address < 0x2000) // Internal CPU RAM 
             {
-                ushort addressIndex = HandleInternalRamMirror(address);
-                data = _internalRam[addressIndex];
+                data = _internalRam[address & 0x7FF];
+            }
+            else if (address >= 0x8000) // Program ROM, the most common after that
+            {
+                data = _console.Mapper.ReadProgram(address);
             }
             else if (address <= 0x3FFF) // PPU Registers
             {
+                Touched = true;
                 data = ReadPpuRegister(address);
             }
             else if (address <= 0x4017) // Apu and IO Registers
             {
+                Touched = true;
                 data = ReadApuIoRegister(address);
             }
             else if (address <= 0x401F) // Disabled on a retail NES
@@ -267,6 +277,8 @@ namespace Nescafe
         /// <param name="data">the byte to write to the specified address</param>
         public override void Write(ushort address, byte data)
         {
+            Touched = true;
+
             if (address < 0x2000) // Internal CPU RAM
             {
                 ushort addressIndex = HandleInternalRamMirror(address);
@@ -325,8 +337,9 @@ namespace Nescafe
             }
             else if (address >= 0x4020)
             {
+                if (address >= 0x8000) _console.CatchUp(); // what follows may have other graphics
                 _console.Mapper.Write(address, data);
-                _console.Ppu.SpritesChanged(); // it may have other graphics now
+                if (address >= 0x8000) _console.MapperChanged();
             }
             else // Invalid Write
             {

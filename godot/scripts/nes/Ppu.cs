@@ -374,9 +374,6 @@ namespace Nescafe
 
         void EvalSprites()
         {
-            Array.Clear(_sprites, 0, _sprites.Length);
-            Array.Clear(_spriteIndicies, 0, _spriteIndicies.Length);
-
             // 8x8 or 8x16 sprites
             int h = _flagSpriteSize == 0 ? 7 : 15;
 
@@ -425,25 +422,25 @@ namespace Nescafe
         void FetchNametableByte()
         {
             ushort address = (ushort)(0x2000 | (v & 0x0FFF));
-            _nameTableByte = _memory.Read(address);
+            _nameTableByte = _memory.ReadTable(address);
         }
 
         void FetchAttributeTableByte()
         {
             ushort address = (ushort)(0x23C0 | (v & 0x0C00) | ((v >> 4) & 0x38) | ((v >> 2) & 0x07));
-            _attributeTableByte = _memory.Read(address);
+            _attributeTableByte = _memory.ReadTable(address);
         }
 
         void FetchTileBitfieldLo()
         {
             ushort address = (ushort)(_bgPatternTableAddress + (_nameTableByte * 16) + FineY());
-            _tileBitfieldLo = _memory.Read(address);
+            _tileBitfieldLo = _console.Mapper.ReadPattern(address);
         }
 
         void FetchTileBitfieldHi()
         {
             ushort address = (ushort)(_bgPatternTableAddress + (_nameTableByte * 16) + FineY() + 8);
-            _tileBitfieldHi = _memory.Read(address);
+            _tileBitfieldHi = _console.Mapper.ReadPattern(address);
         }
 
         // The bits of a byte, the highest first, each in 4 bits of their own
@@ -521,6 +518,19 @@ namespace Nescafe
         }
 
         /// <summary>
+        /// How many cycles can pass until the PPU or the mapper may interrupt the
+        /// CPU, or the picture begins or ends. Never too many.
+        /// </summary>
+        public int UntilEvent()
+        {
+            if (Scanline == 241 && Cycle < 2) return 2 - Cycle;
+            if (Scanline is > 240 and < 261) return ((261 - Scanline) * 341) - Cycle;
+            if (Cycle < 315 && _console.Mapper.MayInterrupt) return 315 - Cycle;
+            if (Scanline < 240 && !_console.Mapper.MayInterrupt) return ((240 - Scanline) * 341) - Cycle;
+            return Scanline == 261 && Cycle < 340 ? 340 - Cycle : 341 - Cycle;
+        }
+
+        /// <summary>
         /// Executes many PPU steps, and tells the mapper. It does the same as
         /// Step, but goes over what is alike in one go.
         /// </summary>
@@ -544,6 +554,18 @@ namespace Nescafe
                         Cycle += count;
                         if (RenderingEnabled) _oamAddr = 0;
                         if (Cycle == 315) _console.Mapper.Step();
+                    }
+                    else if (Cycle == 320 && cycles >= 16)
+                    {
+                        // The first two tiles of the next line
+                        count = 16;
+                        Cycle += count;
+
+                        if (RenderingEnabled)
+                        {
+                            NextTile();
+                            NextTile();
+                        }
                     }
                     else if (Cycle >= 336 && Cycle < 340)
                     {
@@ -659,10 +681,32 @@ namespace Nescafe
             }
         }
 
+        // Goes on by the eight pixels of a tile, and reads the one after the next
+        void NextTile()
+        {
+            _tileShiftReg >>= 32;
+            FetchNametableByte();
+            FetchAttributeTableByte();
+            FetchTileBitfieldLo();
+            FetchTileBitfieldHi();
+            StoreTileData();
+            IncrementX();
+        }
+
+        /// <summary>
+        /// Whether nobody looks at <see cref="BitmapData"/> and <see cref="Behind"/>
+        /// for the next frame, so that they need not be drawn. The game does not
+        /// notice. Only to be changed between two frames.
+        /// </summary>
+        public bool Unseen { get; set; }
+
         // Draws pixels and reads the tiles for the next ones, within a line
         void RenderPixels(int count)
         {
-            if (!_lineKnown) DrawSpriteLine();
+            // The first sprite tells the game when the picture got to it.
+            bool unseen = Unseen && (_numSprites == 0 || _spriteIndicies[0] != 0);
+
+            if (!unseen && !_lineKnown) DrawSpriteLine();
 
             byte[] palette = _memory.Palette, bitmap = BitmapData, lineFlags = _lineFlags;
             bool[] behindAll = Behind;
@@ -673,6 +717,38 @@ namespace Nescafe
 
             for (int at = Cycle; at < end; at++)
             {
+                // Whole tiles in one go
+                if ((at & 7) == 0 && end - at >= 8 && (unseen || (!extras && (plain || BitConverter.ToUInt64(lineFlags, at) == 0))))
+                {
+                    if (!unseen)
+                    {
+                        uint tile = at >= from ? (uint)(_tileShiftReg >> shift) : 0;
+                        Span<byte> colors = bitmap.AsSpan(line + at, 8);
+                        Span<bool> clears = behindAll.AsSpan(line + at, 8);
+
+                        for (int i = 0; i < 8; i++, tile >>= 4)
+                        {
+                            bool none = (tile & 3) == 0;
+                            colors[i] = palette[none ? 0 : (int)tile & 15];
+                            clears[i] = none;
+                        }
+                    }
+
+                    if (unseen) IncrementX(); // the next line reads its own first tiles
+                    else NextTile();
+
+                    at += 7;
+                    if (at == 255) IncrementY();
+                    continue;
+                }
+
+                if (unseen)
+                {
+                    if ((at & 7) == 7) IncrementX();
+                    if (at == 255) IncrementY();
+                    continue;
+                }
+
                 int pixel = at >= from ? (int)(_tileShiftReg >> shift) & 15 : 0;
                 bool clear = (pixel & 3) == 0;
                 byte color = palette[clear ? 0 : pixel];
@@ -693,32 +769,37 @@ namespace Nescafe
                 bitmap[line + at] = color;
                 behindAll[line + at] = behind;
 
-                // Read the next tile, see Step
-                _tileShiftReg >>= 4;
-
-                switch ((at + 1) & 7)
-                {
-                    case 1:
-                        FetchNametableByte();
-                        break;
-                    case 3:
-                        FetchAttributeTableByte();
-                        break;
-                    case 5:
-                        FetchTileBitfieldLo();
-                        break;
-                    case 7:
-                        FetchTileBitfieldHi();
-                        break;
-                    case 0:
-                        StoreTileData();
-                        IncrementX();
-                        if (at == 255) IncrementY();
-                        break;
-                }
+                FetchFor(at);
             }
 
             Cycle = end;
+        }
+
+        // Reads the next tile, see Step
+        void FetchFor(int at)
+        {
+            _tileShiftReg >>= 4;
+
+            switch ((at + 1) & 7)
+            {
+                case 1:
+                    FetchNametableByte();
+                    break;
+                case 3:
+                    FetchAttributeTableByte();
+                    break;
+                case 5:
+                    FetchTileBitfieldLo();
+                    break;
+                case 7:
+                    FetchTileBitfieldHi();
+                    break;
+                case 0:
+                    StoreTileData();
+                    IncrementX();
+                    if (at == 255) IncrementY();
+                    break;
+            }
         }
 
         void DrawExtra(int at, bool clear, ref byte color, ref bool behind)

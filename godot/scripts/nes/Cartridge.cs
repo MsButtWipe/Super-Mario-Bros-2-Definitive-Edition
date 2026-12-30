@@ -16,6 +16,10 @@ namespace Nescafe
 
         byte[] _prgRam;
 
+        /// <summary>All of the program ROM, and of the graphics.</summary>
+        internal byte[] Program => _prgRom;
+        internal byte[] Graphics => _chr;
+
         /// <summary>
         /// Gets or sets the console that this cartridge is loaded into.
         /// </summary>
